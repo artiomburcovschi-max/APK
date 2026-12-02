@@ -292,6 +292,7 @@ class ScheduleFragment : Fragment(R.layout.fragment_schedule) {
                             card.alpha = 0.5f
                         }
                     }
+                    card.setOnClickListener { LessonDetailsSheet.show(requireContext(), h, lesson) }
                     views.container.addView(card)
                 }
             }

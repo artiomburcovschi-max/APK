@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
@@ -73,6 +75,12 @@ class MainActivity : AppCompatActivity(), AppHost {
     private var progressHiddenState = false
     private var stateListener: (() -> Unit)? = null
 
+    // «Detalii lecție»: запросы к странице портала в скрытом WebView. Ответ приходит через AndroidBridge по номеру запроса.
+    private val detailsHandler = Handler(Looper.getMainLooper())
+    private var detailsToken = 0
+    private val detailsCallbacks = HashMap<Int, (String?, String?) -> Unit>()
+    private val detailsLoader by lazy { LessonDetailsLoader(pageAccess) }
+
     // Какой экран сейчас открыт (его запоминает метка фрагмента, поэтому поворот экрана ничего не теряет)
     private var currentSection = NavLogic.START
 
@@ -102,6 +110,15 @@ class MainActivity : AppCompatActivity(), AppHost {
     }
 
     override fun openUpdate(info: UpdateInfo) = openUrl(info.apkUrl)
+
+    override fun loadLessonDetails(lesson: Lesson, onResult: (DetailsResult) -> Unit) {
+        // Пока идёт обновление, WebView занят входом и листанием месяцев: второй запрос его сбил бы
+        if (progressState != null) {
+            onResult(DetailsResult.Failed(DetailsError.REFRESHING))
+            return
+        }
+        detailsLoader.load(lesson, onResult)
+    }
 
     override fun openSection(section: Section) {
         if (section.isRoot) showRoot(section) else showSub(section)
@@ -773,6 +790,77 @@ class MainActivity : AppCompatActivity(), AppHost {
         }
     }
 
+    // ---- «Detalii lecție»: доступ к уже открытой странице портала ----
+
+    /**
+     * Выполняет скрипт на странице портала и ждёт ответа (onDetailsReply или onDetailsFail). Если ответа нет
+     * за DETAILS_TIMEOUT_MS (страница сменилась, сеанс истёк), колбэк получает null: загрузчик не зависает.
+     */
+    private fun callPortal(script: String, onDone: (String?, String?) -> Unit) {
+        val token = ++detailsToken
+        detailsCallbacks[token] = onDone
+        detailsHandler.postDelayed({ detailsCallbacks.remove(token)?.invoke(null, null) }, DETAILS_TIMEOUT_MS)
+        webView.evaluateJavascript(script.replace("%TOKEN%", token.toString()), null)
+    }
+
+    private val pageAccess = object : PortalPageAccess {
+        override fun snapshot(onDone: (CalendarSnapshot?) -> Unit) {
+            callPortal(DETAILS_JS_COMMON + """
+                (function(token) {
+                    try {
+                        var c = document.getElementById('orar_calendar_calendar');
+                        if (!c) { AndroidBridge.onDetailsFail(token); return; }
+                        AndroidBridge.onDetailsReply(token, monthKey(), c.outerHTML);
+                    } catch (e) { AndroidBridge.onDetailsFail(token); }
+                })(%TOKEN%);
+            """.trimIndent()) { month, html -> onDone(if (html == null) null else CalendarSnapshot(month.orEmpty(), html)) }
+        }
+
+        override fun turnMonth(forward: Boolean, onDone: (CalendarSnapshot?) -> Unit) {
+            callPortal(DETAILS_JS_COMMON + """
+                (function(token, forward) {
+                    try {
+                        var key = monthKey();
+                        var b = document.querySelector(forward ? '.fc-next-button' : '.fc-prev-button');
+                        if (!b || !key) { AndroidBridge.onDetailsFail(token); return; }
+                        b.click();
+                        var waited = 0, stable = 0, last = -1;
+                        var t = setInterval(function() {
+                            waited++;
+                            var k = monthKey();
+                            var n = document.querySelectorAll('.lesson-card').length;
+                            if (k !== key) { stable = (n === last) ? stable + 1 : 0; last = n; }
+                            var settled = (k !== key) && ((n > 0 && stable >= 2) || stable >= 4);
+                            if (settled || waited >= 16) {
+                                clearInterval(t);
+                                var c = document.getElementById('orar_calendar_calendar');
+                                if (k === key || !c) { AndroidBridge.onDetailsFail(token); return; }
+                                AndroidBridge.onDetailsReply(token, k, c.outerHTML);
+                            }
+                        }, 500);
+                    } catch (e) { AndroidBridge.onDetailsFail(token); }
+                })(%TOKEN%, ${forward});
+            """.trimIndent()) { month, html -> onDone(if (html == null) null else CalendarSnapshot(month.orEmpty(), html)) }
+        }
+
+        override fun fetchPage(path: String, onDone: (String?) -> Unit) {
+            // Путь проверяем ещё раз тут: в скрипт попадает только адрес внутри нашего портала
+            val safe = LessonLinks.safePath(path)
+            if (safe == null) { onDone(null); return }
+            callPortal(DETAILS_JS_COMMON + """
+                (function(token, path) {
+                    try {
+                        if (location.origin !== '${LessonLinks.HOST}') { AndroidBridge.onDetailsFail(token); return; }
+                        fetch(location.origin + path, { credentials: 'include' })
+                            .then(function(r) { if (!r.ok) { throw new Error('http ' + r.status); } return r.text(); })
+                            .then(function(text) { AndroidBridge.onDetailsReply(token, '', text); })
+                            .catch(function(e) { AndroidBridge.onDetailsFail(token); });
+                    } catch (e) { AndroidBridge.onDetailsFail(token); }
+                })(%TOKEN%, ${JSONObject.quote(safe)});
+            """.trimIndent()) { _, text -> onDone(text) }
+        }
+    }
+
     private fun startRefresh() {
         cache.lastAttemptAt = System.currentTimeMillis() // фиксируем ПОПЫТКУ до запроса
         progressHiddenState = false // новое обновление снова показывает панель
@@ -803,6 +891,17 @@ class MainActivity : AppCompatActivity(), AppHost {
         fun onProgress(stage: String, sub: Int) {
             val parsed = RefreshStage.fromName(stage) ?: return
             runOnUiThread { advanceProgress(parsed, sub) }
+        }
+
+        /** Ответ страницы на запрос «Detalii lecție» (см. callPortal): месяц календаря и HTML либо текст окна урока. */
+        @JavascriptInterface
+        fun onDetailsReply(token: Int, month: String, payload: String) {
+            runOnUiThread { detailsCallbacks.remove(token)?.invoke(month, payload) }
+        }
+
+        @JavascriptInterface
+        fun onDetailsFail(token: Int) {
+            runOnUiThread { detailsCallbacks.remove(token)?.invoke(null, null) }
         }
 
         @JavascriptInterface
@@ -968,3 +1067,15 @@ class MainActivity : AppCompatActivity(), AppHost {
         return if (parts.isEmpty()) "новых оценок нет" else parts.joinToString(" · ")
     }
 }
+
+private const val DETAILS_TIMEOUT_MS = 15_000L
+
+/** Общая часть скриптов «Detalii lecție»: какой месяц сейчас показан в календаре (сетка или список «Agenda»). */
+private const val DETAILS_JS_COMMON = """
+function monthKey() {
+    var c = document.querySelector('.fc-daygrid-day:not(.fc-day-other)');
+    var d = c ? c.getAttribute('data-date') : '';
+    if (!d) { var r = document.querySelector('tr.fc-list-day'); d = r ? r.getAttribute('data-date') : ''; }
+    return d ? d.substring(0, 7) : '';
+}
+"""

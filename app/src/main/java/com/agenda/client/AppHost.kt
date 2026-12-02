@@ -40,4 +40,10 @@ interface AppHost {
      * кнопкой «назад» (возвращает туда, откуда открыли).
      */
     fun openSection(section: Section)
+
+    /**
+     * Загрузить окно «Detalii lecție» одного урока с портала (по нажатию на урок). Результат приходит в главном потоке.
+     * Ничего не сохраняется на диск: только кэш в памяти на несколько минут.
+     */
+    fun loadLessonDetails(lesson: Lesson, onResult: (DetailsResult) -> Unit)
 }

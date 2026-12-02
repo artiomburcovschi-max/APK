@@ -1,8 +1,8 @@
 {
-  "versionCode": 1200,
-  "versionName": "0.12.0",
-  "apkUrl": "https://github.com/artiomburcovschi-max/APK/releases/download/v0.12.0/WatchYourGrade.apk",
-  "sha256": "a2f3c663e8d935d67eac1c3769a33bc00d47dd0d46b44153c49b481b10b67bfd",
-  "sizeBytes": 5561656,
-  "notes": "Исправлен баг с дескрипторами и добавлен прогресс бар на главный экран"
+  "versionCode": 1300,
+  "versionName": "0.13.0",
+  "apkUrl": "https://github.com/artiomburcovschi-max/APK/releases/download/v0.13.0/WatchYourGrade.apk",
+  "sha256": "600d8627e498188e83ac90791547a01aa5c0d10b2a4b94a97e3e54f5f4ee4f62",
+  "sizeBytes": 5574196,
+  "notes": "Добавлена функция просмотра темы урока во вкладке расписание"
 }
