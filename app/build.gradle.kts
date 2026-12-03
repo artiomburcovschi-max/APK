@@ -7,7 +7,7 @@ plugins {
 
 // Переменные версии приложения перед блоком android
 val vMajor = 0
-val vMinor = 13
+val vMinor = 14
 val vPatch = 0
 
 android {

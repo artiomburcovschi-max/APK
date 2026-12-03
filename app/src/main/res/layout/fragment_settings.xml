@@ -87,6 +87,40 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <!-- Уведомления о новых оценках и пропусках -->
+    <LinearLayout
+        android:id="@+id/gradeNotifySection"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Уведомления об оценках"
+            android:textColor="@color/wyg_text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swGradeNotify"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="Сообщать о новых оценках и пропусках"
+            android:textColor="@color/wyg_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="После обновления данных приложение покажет, например, «Математика: новая оценка 9» или «Обновление пропусков». Уведомление относится к тому ребёнку, чьи данные обновились, и открывает оценки. Данные не покидают телефон. Приложение проверяет портал, когда открыто или возвращается на экран, в фоне оно на портал не заходит. Содержимое на заблокированном экране скрыто."
+            android:textColor="@color/wyg_text_secondary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
     <!-- Анонимная статистика. Скрывается кодом, пока в StatsConfig не указан адрес сервера -->
     <LinearLayout
         android:id="@+id/statsSection"

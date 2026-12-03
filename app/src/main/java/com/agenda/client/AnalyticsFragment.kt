@@ -42,7 +42,7 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
         val all = SnapshotCache(requireContext(), profile).load()
         items = Descriptors.marksOnly(all)
         descriptorItems = all.filter { Descriptors.isDescriptorSubject(it) }
-        goalTab = GoalTab(view, GoalStore(requireContext(), profile))
+        goalTab = GoalTab(view, GoalStore(requireContext(), profile), ThesisStore(requireContext(), profile))
         setupTabs(view, savedInstanceState?.getInt(KEY_TAB) ?: 0)
         // семестры, в которых есть хотя бы одна оценка; по умолчанию показываем самый свежий
         semesters = items.filter { it.scores.isNotEmpty() }.map { it.semester }.distinct()

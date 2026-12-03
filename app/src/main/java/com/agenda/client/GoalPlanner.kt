@@ -28,14 +28,24 @@ data class GoalPlan(
     val difficulty: GoalDifficulty? = null,
     val series: List<SeriesOption> = emptyList(),
     /** Целая цель (например 9): оценка, равная ей, средний к цели не доведёт, только приблизит. */
-    val equalGrade: Int? = null
+    val equalGrade: Int? = null,
+    /** Оценка за тезу, с которой считали (null: теза не учтена). */
+    val thesis: Int? = null,
+    /**
+     * Какой средний по текущим оценкам нужен, чтобы выполнить цель. Без тезы это сама цель; с тезой, например,
+     * цель 9 при тезе 10 требует среднего 8. Может быть ниже 1 (хватит любых оценок) или выше 10 (недостижимо).
+     */
+    val requiredAverage: Double = target,
+    /** Итог по предмету сейчас: средний с учётом тезы (без тезы равен среднему). */
+    val finalNow: Double = average
 )
 
 /**
  * Калькулятор цели по предмету (чистый Kotlin, без Android).
  *
  * Средний по предмету = сумма / количество, без округления: так считает приложение, а портал
- * итоговую оценку не отдаёт. Оценка за сессию (теза) пока не читается и здесь не учитывается.
+ * итоговую оценку не отдаёт. Оценку за сессию (тезу) портал тоже не отдаёт: её вводит человек, и тогда
+ * итог = среднее между средним баллом и тезой (см. ThesisMath), а цель переводится в «нужный средний» по текущим оценкам.
  *
  * Все сравнения делаются в ЦЕЛЫХ числах: цель переводится в сотые доли (8.5 -> 850), и условие
  * «(сумма + k*g) / (n + k) >= цель» превращается в
@@ -71,19 +81,28 @@ object GoalPlanner {
         else -> GoalDifficulty.VERY_HARD
     }
 
-    fun plan(scores: List<Int>, target: Double): GoalPlan {
+    /**
+     * @param thesis оценка за тезу (1..10) или null, если теза не выставлена или не нужна. Цель относится к ИТОГУ
+     *   по предмету: с тезой это среднее между средним баллом и тезой.
+     */
+    fun plan(scores: List<Int>, target: Double, thesis: Int? = null): GoalPlan {
         val n = scores.size
         val sum = scores.sum()
         val average = if (n == 0) 0.0 else sum.toDouble() / n
+        val th = ThesisMath.normalize(thesis)
 
-        if (n == 0) return GoalPlan(GoalStatus.NO_DATA, target, average, n)
-        if (!target.isFinite()) return GoalPlan(GoalStatus.INVALID_TARGET, target, average, n)
+        if (n == 0) return GoalPlan(GoalStatus.NO_DATA, target, average, n, thesis = th)
+        if (!target.isFinite()) return GoalPlan(GoalStatus.INVALID_TARGET, target, average, n, thesis = th)
 
-        val t100 = Math.round(target * 100)
-        if (t100 < MIN_GRADE * 100L || t100 > MAX_GRADE * 100L) {
-            return GoalPlan(GoalStatus.INVALID_TARGET, target, average, n)
+        val targetT100 = Math.round(target * 100)
+        if (targetT100 < MIN_GRADE * 100L || targetT100 > MAX_GRADE * 100L) {
+            return GoalPlan(GoalStatus.INVALID_TARGET, target, average, n, thesis = th)
         }
 
+        // Дальше считаем только по СРЕДНЕМУ баллу: с тезой цель итога превращается в нужный средний
+        val t100 = if (th == null) targetT100 else ThesisMath.requiredAverage100(targetT100, th)
+        val required = t100 / 100.0
+        val finalNow = ThesisMath.finalGrade(average, th)
         val sum100 = sum * 100L
 
         // Цель уже достигнута: считаем «запас» (сколько оценок g ниже цели можно ещё получить)
@@ -95,7 +114,10 @@ object GoalPlanner {
                 val k = ((sum100 - t100 * n) / drop).toInt() // целое деление = округление вниз
                 if (k >= 1) reserve.add(GradeCount(g, k))
             }
-            return GoalPlan(GoalStatus.ACHIEVED, target, average, n, reserve)
+            return GoalPlan(
+                GoalStatus.ACHIEVED, target, average, n, reserve,
+                thesis = th, requiredAverage = required, finalNow = finalNow
+            )
         }
 
         // Цель выше текущего среднего: для каждой оценки g > цели считаем минимальное k
@@ -107,14 +129,20 @@ object GoalPlanner {
             options.add(GradeCount(g, ceilDiv(need, gain).toInt()))
         }
 
-        if (options.isEmpty()) return GoalPlan(GoalStatus.UNREACHABLE, target, average, n)
+        if (options.isEmpty()) {
+            return GoalPlan(
+                GoalStatus.UNREACHABLE, target, average, n,
+                thesis = th, requiredAverage = required, finalNow = finalNow
+            )
+        }
 
         // у большей оценки k меньше, значит лучший вариант всегда первый (самая высокая g)
         val kMin = options.first().count
         return GoalPlan(
             GoalStatus.REACHABLE, target, average, n, options, difficultyOf(kMin),
             series = series(need, t100, kMin),
-            equalGrade = if (t100 % 100 == 0L) (t100 / 100).toInt() else null
+            equalGrade = if (t100 % 100 == 0L) (t100 / 100).toInt() else null,
+            thesis = th, requiredAverage = required, finalNow = finalNow
         )
     }
 

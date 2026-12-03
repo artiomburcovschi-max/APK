@@ -1,8 +1,8 @@
 {
-  "versionCode": 1300,
-  "versionName": "0.13.0",
-  "apkUrl": "https://github.com/artiomburcovschi-max/APK/releases/download/v0.13.0/WatchYourGrade.apk",
-  "sha256": "600d8627e498188e83ac90791547a01aa5c0d10b2a4b94a97e3e54f5f4ee4f62",
-  "sizeBytes": 5574196,
-  "notes": "Добавлена функция просмотра темы урока во вкладке расписание"
+  "versionCode": 1400,
+  "versionName": "0.14.0",
+  "apkUrl": "https://github.com/artiomburcovschi-max/APK/releases/download/v0.14.0/WatchYourGrade.apk",
+  "sha256": "221bc9339a90e8e7ee49d2c665e80404c00eca3a08131c80c08fcebcf517c5e4",
+  "sizeBytes": 5591716,
+  "notes": "Добавлены новые функции: 1.Уведомления об оценках(в настройках по умолчанию выключен,пока что приложение проверяет портал только когда открыто или вернулось на экран), 2.Учет сессий в разделе - <<Аналитика>> - <<Цель>>,  3.Оптимизированн процесс хранения данных об уроках"
 }

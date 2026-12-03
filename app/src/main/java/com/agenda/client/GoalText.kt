@@ -21,11 +21,16 @@ object GoalText {
 
     const val NOTE =
         "Расчёт по среднему арифметическому без округления. " +
-            "Оценка за сессию (теза) пока не учитывается."
+            "Оценку за сессию (тезу) можно ввести для одного предмета в семестре: " +
+            "в общем среднем и за год она не учитывается."
 
-    /** Примечание под расчётом; за год добавляем, как именно он считается. */
-    fun noteFor(year: Boolean): String =
-        if (year) NOTE + " За год все оценки всех семестров считаются вместе." else NOTE
+    /** Примечание под расчётом; за год добавляем, как именно он считается, при введённой тезе объясняем итог. */
+    fun noteFor(year: Boolean, thesis: Boolean = false): String {
+        var note = NOTE
+        if (year) note += " За год все оценки всех семестров считаются вместе."
+        if (thesis) note += " Итог с тезой: среднее между средним баллом и оценкой за тезу."
+        return note
+    }
 
     fun format(value: Double): String = String.format(Locale.US, "%.2f", value)
 
@@ -33,10 +38,13 @@ object GoalText {
     fun formatTarget(value: Double): String =
         if (value == Math.floor(value)) value.toInt().toString() else value.toString()
 
-    /** «Сейчас: 8.50 · 4 оценки» (пусто, если оценок нет). */
-    fun current(scores: List<Int>): String =
-        if (scores.isEmpty()) "" else
-            "Сейчас: ${format(scores.average())} · ${RuWords.grades(scores.size)}"
+    /** «Сейчас: 8.50 · 4 оценки» (пусто, если оценок нет); с тезой добавляется «· с тезой 9: 8.75». */
+    fun current(scores: List<Int>, thesis: Int? = null): String {
+        if (scores.isEmpty()) return ""
+        val base = "Сейчас: ${format(scores.average())} · ${RuWords.grades(scores.size)}"
+        val t = ThesisMath.normalize(thesis) ?: return base
+        return base + " · с тезой $t: ${format(ThesisMath.finalGrade(scores.average(), t))}"
+    }
 
     fun verdict(plan: GoalPlan): GoalVerdict {
         val target = format(plan.target)
@@ -48,11 +56,20 @@ object GoalText {
             GoalStatus.ACHIEVED ->
                 GoalVerdict("Цель $target уже достигнута", Tone.GOOD)
             GoalStatus.UNREACHABLE ->
-                GoalVerdict(
-                    "Средний 10.00 недостижим: пока есть оценки ниже десятки, он только " +
-                        "приближается к 10. Поставь, например, 9.50",
-                    Tone.BAD
-                )
+                if (plan.thesis != null) {
+                    GoalVerdict(
+                        "С тезой ${plan.thesis} цель $target недостижима: нужен средний " +
+                            (if (plan.requiredAverage > GoalPlanner.MAX_GRADE) "выше 10" else "10.00") +
+                            ", а десятки пока не у всех оценок",
+                        Tone.BAD
+                    )
+                } else {
+                    GoalVerdict(
+                        "Средний 10.00 недостижим: пока есть оценки ниже десятки, он только " +
+                            "приближается к 10. Поставь, например, 9.50",
+                        Tone.BAD
+                    )
+                }
             GoalStatus.REACHABLE -> when (plan.difficulty) {
                 GoalDifficulty.EASY -> GoalVerdict("Цель $target реальна", Tone.GOOD)
                 GoalDifficulty.HARD ->
@@ -66,10 +83,25 @@ object GoalText {
         }
     }
 
-    fun sections(plan: GoalPlan): List<GoalSection> = when (plan.status) {
-        GoalStatus.REACHABLE -> reachableSections(plan)
-        GoalStatus.ACHIEVED -> listOf(achievedSection(plan))
-        else -> emptyList()
+    fun sections(plan: GoalPlan): List<GoalSection> {
+        val body = when (plan.status) {
+            GoalStatus.REACHABLE -> reachableSections(plan)
+            GoalStatus.ACHIEVED -> listOf(achievedSection(plan))
+            else -> return emptyList()
+        }
+        return listOfNotNull(thesisSection(plan)) + body
+    }
+
+    /** С тезой первым блоком объясняем, какой средний балл по текущим оценкам нужен (без него варианты непонятны). */
+    private fun thesisSection(plan: GoalPlan): GoalSection? {
+        val thesis = plan.thesis ?: return null
+        // нужный средний не выше единицы: хватит любых оценок, об этом скажет блок «запас» ниже
+        if (plan.requiredAverage <= GoalPlanner.MIN_GRADE) return null
+        return GoalSection(
+            "С тезой $thesis нужен средний не ниже ${format(plan.requiredAverage)} " +
+                "(сейчас ${format(plan.average)}, итог ${format(plan.finalNow)})",
+            emptyList()
+        )
     }
 
     private fun reachableSections(plan: GoalPlan): List<GoalSection> {
@@ -86,7 +118,7 @@ object GoalText {
                 GoalRow(
                     g.toString(), g,
                     "Одни ${RuWords.gradePlural(g)} не помогут",
-                    "средний будет приближаться к ${format(plan.target)}, но не дойдёт",
+                    "средний будет приближаться к ${format(plan.requiredAverage)}, но не дойдёт",
                     Tone.NEUTRAL
                 )
             )
@@ -109,7 +141,9 @@ object GoalText {
     }
 
     private fun achievedSection(plan: GoalPlan): GoalSection =
-        if (plan.options.isEmpty()) {
+        if (plan.options.isEmpty() && plan.thesis != null && plan.requiredAverage <= GoalPlanner.MIN_GRADE) {
+            GoalSection("Любые оценки оставят итог на цели.", emptyList())
+        } else if (plan.options.isEmpty()) {
             GoalSection("Запаса нет: любая оценка ниже цели опустит средний под цель.", emptyList())
         } else {
             GoalSection(

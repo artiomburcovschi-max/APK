@@ -29,7 +29,7 @@ import com.google.android.material.textfield.TextInputLayout
  * Здесь только экран. Математика в GoalPlanner (предмет) и OverallPlanner (общий средний),
  * тексты в GoalText: всё это чистый Kotlin с тестами. Класс берёт ввод, зовёт планировщик, рисует ответ.
  */
-class GoalTab(root: View, private val store: GoalStore) {
+class GoalTab(root: View, private val store: GoalStore, private val thesisStore: ThesisStore) {
 
     private enum class Scope { SUBJECT, OVERALL }
     private enum class Period { SEMESTER, YEAR }
@@ -41,6 +41,8 @@ class GoalTab(root: View, private val store: GoalStore) {
     private val actvSubject = root.findViewById<MaterialAutoCompleteTextView>(R.id.actvGoalSubject)
     private val etTarget = root.findViewById<TextInputEditText>(R.id.etGoalTarget)
     private val chips = root.findViewById<ChipGroup>(R.id.chipsGoalTarget)
+    private val tilThesis = root.findViewById<TextInputLayout>(R.id.tilGoalThesis)
+    private val etThesis = root.findViewById<TextInputEditText>(R.id.etGoalThesis)
     private val tvHint = root.findViewById<TextView>(R.id.tvGoalHint)
     private val card = root.findViewById<MaterialCardView>(R.id.cardGoal)
     private val tvVerdict = root.findViewById<TextView>(R.id.tvGoalVerdict)
@@ -70,6 +72,7 @@ class GoalTab(root: View, private val store: GoalStore) {
     // true, пока поле цели или переключатель меняем мы сами: это не «действие пользователя»
     private var updatingTarget = false
     private var syncingToggle = false
+    private var updatingThesis = false
 
     init {
         actvSubject.setOnItemClickListener { _, _, position, _ ->
@@ -89,6 +92,7 @@ class GoalTab(root: View, private val store: GoalStore) {
         }
 
         etTarget.doAfterTextChanged { if (!updatingTarget) onTargetEdited() }
+        etThesis.doAfterTextChanged { if (!updatingThesis) onThesisEdited() }
 
         for (i in 0 until chipsWhatIf.childCount) {
             val chip = chipsWhatIf.getChildAt(i) as Chip
@@ -151,6 +155,7 @@ class GoalTab(root: View, private val store: GoalStore) {
 
     private fun onSelectionChanged() {
         whatIfGrades.clear() // другой предмет, период или данные: прежние гипотетические оценки не к месту
+        loadThesis()
         showCurrent()
         loadTarget()
         render()
@@ -171,7 +176,11 @@ class GoalTab(root: View, private val store: GoalStore) {
         tvWhatIfAdded.visibility = if (added.isEmpty()) View.GONE else View.VISIBLE
         btnWhatIfReset.visibility = if (whatIfGrades.isEmpty()) View.GONE else View.VISIBLE
 
-        val lines = if (whatIfGrades.isEmpty()) null else WhatIf.compute(subjects, subject.name, whatIfGrades)
+        // С тезой «что если» показывает и итог, даже когда новых оценок не выбрано: видно, что теза сделает с итогом
+        val thesis = currentThesis()
+        val lines = if (whatIfGrades.isEmpty() && thesis == null) null else {
+            WhatIf.compute(subjects, subject.name, whatIfGrades, thesis, savedTheses())
+        }
         if (lines == null) {
             tvWhatIfResult.visibility = View.GONE
             return
@@ -187,6 +196,37 @@ class GoalTab(root: View, private val store: GoalStore) {
         }
         tvWhatIfResult.text = text
         tvWhatIfResult.visibility = View.VISIBLE
+    }
+
+    // ----- теза -----
+
+    /** Оценка за тезу вводится для одного предмета в семестре: за год и для общего среднего её нет. */
+    private fun thesisActive() = scope == Scope.SUBJECT && period == Period.SEMESTER && selected != null
+
+    private fun currentThesis(): Int? = if (thesisActive()) ThesisMath.parse(etThesis.text) else null
+
+    /** Сохранённые тезы предметов семестра: нужны «Что если», чтобы общий средний считался по итогам. */
+    private fun savedTheses(): Map<String, Int> =
+        if (period == Period.SEMESTER) thesisStore.forSemester(semester, subjects.map { it.name }) else emptyMap()
+
+    private fun loadThesis() {
+        tilThesis.visibility = if (thesisActive()) View.VISIBLE else View.GONE
+        updatingThesis = true
+        val saved = selected?.takeIf { thesisActive() }?.let { thesisStore.get(semester, it.name) }
+        etThesis.setText(saved?.toString() ?: "")
+        updatingThesis = false
+    }
+
+    private fun onThesisEdited() {
+        val subject = selected
+        if (subject != null && thesisActive()) {
+            // Пусто или мусор = тезы нет (иначе после перезапуска в поле вернулось бы старое значение)
+            val thesis = ThesisMath.parse(etThesis.text)
+            if (thesis != null) thesisStore.set(semester, subject.name, thesis) else thesisStore.clear(semester, subject.name)
+        }
+        showCurrent()
+        render()
+        renderWhatIf()
     }
 
     // ----- цель: хранение -----
@@ -223,7 +263,7 @@ class GoalTab(root: View, private val store: GoalStore) {
 
     private fun render() {
         card.visibility = View.GONE
-        tvNote.text = GoalText.noteFor(period == Period.YEAR)
+        tvNote.text = GoalText.noteFor(period == Period.YEAR, thesis = currentThesis() != null)
 
         if (subjects.isEmpty()) {
             showHint("Пока нет предметов с оценками.")
@@ -241,7 +281,7 @@ class GoalTab(root: View, private val store: GoalStore) {
             showCard(GoalText.overallVerdict(plan), GoalText.overallSections(plan))
         } else {
             val subject = selected ?: return
-            val plan = GoalPlanner.plan(subject.scores, target)
+            val plan = GoalPlanner.plan(subject.scores, target, currentThesis())
             showCard(GoalText.verdict(plan), GoalText.sections(plan))
         }
     }
@@ -262,7 +302,7 @@ class GoalTab(root: View, private val store: GoalStore) {
         } else {
             val subject = selected ?: return hideCurrent()
             average = subject.scores.average()
-            line = GoalText.current(subject.scores)
+            line = GoalText.current(subject.scores, currentThesis())
         }
 
         val text = SpannableStringBuilder(line)

@@ -13,7 +13,7 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 
-/** Раздел «Настройки»: тема оформления, уведомление «Урок сейчас» и анонимная статистика. */
+/** Раздел «Настройки»: тема оформления, уведомление «Урок сейчас», уведомления об оценках и анонимная статистика. */
 class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
     private val idToMode = mapOf(
@@ -24,14 +24,30 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
     private var notifySwitch: SwitchCompat? = null
     private var notifyListener: CompoundButton.OnCheckedChangeListener? = null
+    private var gradeSwitch: SwitchCompat? = null
+    private var gradeListener: CompoundButton.OnCheckedChangeListener? = null
+
+    /** Какой из двух переключателей ждёт ответа на запрос разрешения (одно системное разрешение на оба). */
+    private enum class Pending { LESSON, GRADES }
+    private var pending: Pending? = null
 
     /** Ответ на запрос разрешения показывать уведомления (Android 13+). */
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val ctx = context?.applicationContext ?: return@registerForActivityResult
+        val target = pending
+        pending = null
         if (granted) {
-            LessonNotifier.setEnabled(ctx, true)
+            when (target) {
+                Pending.LESSON -> LessonNotifier.setEnabled(ctx, true)
+                Pending.GRADES -> GradeNotifier.setEnabled(ctx, true)
+                null -> Unit
+            }
         } else {
-            setNotifySwitchSilently(false)
+            when (target) {
+                Pending.LESSON -> setNotifySwitchSilently(false)
+                Pending.GRADES -> setGradeSwitchSilently(false)
+                null -> Unit
+            }
             Toast.makeText(
                 ctx,
                 "Без разрешения уведомление показать нельзя. Разрешить можно в настройках телефона.",
@@ -62,9 +78,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         val listener = CompoundButton.OnCheckedChangeListener { _, on ->
             if (!on) {
                 LessonNotifier.setEnabled(ctx, false)
-            } else if (Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
+            } else if (needsPermission(ctx)) {
+                pending = Pending.LESSON
                 notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) // включим, когда разрешат
             } else {
                 LessonNotifier.setEnabled(ctx, true)
@@ -72,6 +87,23 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
         notifyListener = listener
         notify.setOnCheckedChangeListener(listener)
+
+        // Уведомления о новых оценках и пропусках: тоже только если разрешено и в приложении, и в системе
+        val gradeNotify = view.findViewById<SwitchCompat>(R.id.swGradeNotify)
+        gradeSwitch = gradeNotify
+        gradeNotify.isChecked = GradeNotifier.isEnabled(ctx) && LessonNotifier.canPost(ctx) // отметка до слушателя
+        val gListener = CompoundButton.OnCheckedChangeListener { _, on ->
+            if (!on) {
+                GradeNotifier.setEnabled(ctx, false)
+            } else if (needsPermission(ctx)) {
+                pending = Pending.GRADES
+                notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                GradeNotifier.setEnabled(ctx, true)
+            }
+        }
+        gradeListener = gListener
+        gradeNotify.setOnCheckedChangeListener(gListener)
 
         // Статистика: пока адрес сервера не задан, раздела нет, настраивать нечего
         val statsSection = view.findViewById<View>(R.id.statsSection)
@@ -88,6 +120,11 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
     }
 
+    /** На Android 13+ перед первым уведомлением нужно разрешение; раньше хватает общего выключателя. */
+    private fun needsPermission(ctx: android.content.Context): Boolean =
+        Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+
     /** Переставить переключатель, не запуская слушатель (иначе он снова пойдёт просить разрешение или выключать). */
     private fun setNotifySwitchSilently(checked: Boolean) {
         val s = notifySwitch ?: return
@@ -96,9 +133,18 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         s.setOnCheckedChangeListener(notifyListener)
     }
 
+    private fun setGradeSwitchSilently(checked: Boolean) {
+        val s = gradeSwitch ?: return
+        s.setOnCheckedChangeListener(null)
+        s.isChecked = checked
+        s.setOnCheckedChangeListener(gradeListener)
+    }
+
     override fun onDestroyView() {
         notifySwitch = null
         notifyListener = null
+        gradeSwitch = null
+        gradeListener = null
         super.onDestroyView()
     }
 }

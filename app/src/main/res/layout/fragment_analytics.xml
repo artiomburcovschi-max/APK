@@ -275,6 +275,26 @@
                         android:text="9.5" />
                 </com.google.android.material.chip.ChipGroup>
 
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/tilGoalThesis"
+                    style="?attr/textInputOutlinedStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="Оценка за тезу (1–10), если есть"
+                    android:visibility="gone"
+                    app:helperText="Выставленная или предполагаемая: итог считается как среднее между средним баллом и тезой"
+                    app:helperTextEnabled="true">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/etGoalThesis"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="number"
+                        android:maxLength="2"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
+
                 <TextView
                     android:id="@+id/tvGoalHint"
                     android:layout_width="match_parent"

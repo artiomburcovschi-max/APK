@@ -70,6 +70,9 @@ class UpdateChecker(context: Context, private val client: OkHttpClient) {
         return if (show) info else null
     }
 
+    /** Последний сохранённый latest.json (для окна «Что нового»: после обновления он описывает установленную версию). */
+    fun storedInfo(): UpdateInfo? = prefs.getString("last_json", null)?.let { UpdateInfoParser.parse(it) }
+
     /** "Не сейчас": больше не напоминаем про эту версию (про следующую напомним). */
     fun dismiss(info: UpdateInfo) {
         prefs.edit().putInt("dismissed", info.versionCode).apply()

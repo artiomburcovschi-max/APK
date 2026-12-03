@@ -28,6 +28,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -56,6 +57,7 @@ class MainActivity : AppCompatActivity(), AppHost {
     private lateinit var repo: GradesRepository
     private lateinit var cache: SnapshotCache
     private lateinit var extrasStore: PortalExtrasStore
+    private lateinit var detailsStore: LessonDetailsStore
     private lateinit var updater: UpdateChecker
     private lateinit var store: CredentialStore
     private lateinit var childStore: ChildStore
@@ -79,7 +81,10 @@ class MainActivity : AppCompatActivity(), AppHost {
     private val detailsHandler = Handler(Looper.getMainLooper())
     private var detailsToken = 0
     private val detailsCallbacks = HashMap<Int, (String?, String?) -> Unit>()
-    private val detailsLoader by lazy { LessonDetailsLoader(pageAccess) }
+    private val detailsLoader by lazy { LessonDetailsLoader(pageAccess, storage = detailsStore) }
+
+    // Что изменилось в пропусках при последнем разборе страницы: нужно для уведомления после записи оценок
+    private var pendingAbsenceChange: AbsenceChange? = null
 
     // Какой экран сейчас открыт (его запоминает метка фрагмента, поэтому поворот экрана ничего не теряет)
     private var currentSection = NavLogic.START
@@ -112,13 +117,11 @@ class MainActivity : AppCompatActivity(), AppHost {
     override fun openUpdate(info: UpdateInfo) = openUrl(info.apkUrl)
 
     override fun loadLessonDetails(lesson: Lesson, onResult: (DetailsResult) -> Unit) {
-        // Пока идёт обновление, WebView занят входом и листанием месяцев: второй запрос его сбил бы
-        if (progressState != null) {
-            onResult(DetailsResult.Failed(DetailsError.REFRESHING))
-            return
-        }
-        detailsLoader.load(lesson, onResult)
+        // Пока идёт обновление, WebView занят входом и листанием месяцев: на портал не ходим, но сохранённое покажем
+        detailsLoader.load(lesson, portalReady = progressState == null, onResult = onResult)
     }
+
+    override fun cachedLessonDetails(lesson: Lesson): CachedDetails? = detailsLoader.cached(lesson)
 
     override fun openSection(section: Section) {
         if (section.isRoot) showRoot(section) else showSub(section)
@@ -177,6 +180,7 @@ class MainActivity : AppCompatActivity(), AppHost {
         repo = GradesRepository(this, profile)
         cache = SnapshotCache(this, profile)
         extrasStore = PortalExtrasStore(this, profile)
+        detailsStore = LessonDetailsStore(this, profile) // загруженные «Detalii lecție» этого ребёнка, работают без сети
         extrasState = extrasStore.load()
         updater = UpdateChecker(this, client)
         usernameIntent = creds.first
@@ -203,6 +207,36 @@ class MainActivity : AppCompatActivity(), AppHost {
         }
 
         // Автообновление оценок решается в onStart(): оно срабатывает и при запуске, и при возврате в приложение
+
+        // «Что нового» после обновления приложения: один раз на версию, не при повороте экрана
+        if (savedInstanceState == null) window.decorView.post { maybeShowWhatsNew() }
+    }
+
+    /**
+     * Окно «Что нового» при первом запуске новой версии (versionCode больше сохранённого last_seen_version_code).
+     * Список берётся из notes сохранённого latest.json, если он про установленную версию (см. WhatsNewPolicy).
+     * Версию запоминаем до показа: сбой или закрытие окна не должны показывать его снова.
+     */
+    private fun maybeShowWhatsNew() {
+        try {
+            if (isFinishing || isDestroyed) return
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val current = PackageInfoCompat.getLongVersionCode(info).toInt()
+            val prefs = getSharedPreferences("app_state", MODE_PRIVATE)
+            val lastSeen = prefs.getInt("last_seen_version_code", 0)
+            val items = WhatsNewPolicy.itemsFor(current, updater.storedInfo())
+            val installedAsUpdate = info.firstInstallTime != info.lastUpdateTime
+            val show = WhatsNewPolicy.shouldShow(current, lastSeen, installedAsUpdate, items)
+            prefs.edit().putInt("last_seen_version_code", WhatsNewPolicy.nextSeen(current, lastSeen)).apply()
+            if (!show) return
+            AlertDialog.Builder(this)
+                .setTitle("Что нового в ${info.versionName}")
+                .setMessage(items.joinToString("\n") { "• $it" })
+                .setPositiveButton("Понятно", null)
+                .show()
+        } catch (e: Exception) {
+            Log.e(TAG, "Окно «Что нового» не показано: ${e.message}")
+        }
     }
 
     override fun onStart() {
@@ -740,6 +774,9 @@ class MainActivity : AppCompatActivity(), AppHost {
         cache.clear()                                       // сохранённый список оценок
         try { repo.clearAll() } catch (e: Exception) { Log.e(TAG, "Не удалось стереть историю: ${e.message}") }
         GoalStore(this).clearAll()                          // цели по предметам
+        ThesisStore(this).clearAll()                        // введённые оценки за тезу
+        detailsStore.clear()                                // сохранённые «Detalii lecție»
+        GradeNotifier.cancelAll(this)                       // показанные уведомления об оценках
         extrasStore.clear()                                 // уроки, ДЗ, учителя и пропуски
         wipeAllChildProfiles()                              // то же самое у остальных детей аккаунта
         CookieManager.getInstance().removeAllCookies(null)  // сессия портала
@@ -759,6 +796,8 @@ class MainActivity : AppCompatActivity(), AppHost {
                 SnapshotCache(this, key).clear()
                 GradesRepository(this, key).clearAll()
                 GoalStore(this, key).clearAll()
+                ThesisStore(this, key).clearAll()
+                LessonDetailsStore(this, key).clear()
             } catch (e: Exception) {
                 Log.e(TAG, "Не удалось стереть данные ребёнка '$key': ${e.message}")
             }
@@ -962,6 +1001,7 @@ class MainActivity : AppCompatActivity(), AppHost {
                 runOnUiThread { setupChildTabs() }
             }
 
+            pendingAbsenceChange = null
             val extras = try {
                 updateExtras(html)
             } catch (e: Exception) {
@@ -998,6 +1038,10 @@ class MainActivity : AppCompatActivity(), AppHost {
                 null
             }
 
+            // Уведомление о новых оценках и пропусках (если включено): первая загрузка «новой» не считается
+            notifyAboutChanges(report, pendingAbsenceChange)
+            pendingAbsenceChange = null
+
             // Показываем список вместе с датами из базы (если база не сработала, то без дат)
             val display = report?.display ?: result
 
@@ -1025,6 +1069,21 @@ class MainActivity : AppCompatActivity(), AppHost {
         }
     }
 
+    /** Собирает и показывает уведомление об оценках и пропусках выбранного ребёнка. Не должно ронять обновление. */
+    private fun notifyAboutChanges(report: SyncReport?, absences: AbsenceChange?) {
+        try {
+            if (!GradeNotifier.isEnabled(this)) return
+            val gradeChanges = if (report != null && !report.isBaseline) report.changes else emptyList()
+            val alert = GradeAlertPlanner.plan(gradeChanges, absences) ?: return
+            // Имя нужно, только если в аккаунте несколько детей: иначе понятно и так, чьи оценки
+            val kids = childStore.children()
+            val name = if (kids.size < 2) null else kids.firstOrNull { it.id == childStore.targetId() }?.name
+            GradeNotifier.show(this, childStore.profileKey(), name, alert)
+        } catch (e: Exception) {
+            Log.e(TAG, "Уведомление об оценках не показано: ${e.message}")
+        }
+    }
+
     private fun updateExtras(html: String): PortalExtras {
         fun <T> safe(name: String, block: () -> T): T? = try {
             block()
@@ -1039,7 +1098,9 @@ class MainActivity : AppCompatActivity(), AppHost {
             dosar = safe("досье") { DosarParser.parse(html) },
             absences = safe("пропуски") { AbsenceParser.parse(html) }
         )
-        val merged = PortalMerge.merge(extrasStore.load(), parsed, System.currentTimeMillis())
+        val previous = extrasStore.load()
+        val merged = PortalMerge.merge(previous, parsed, System.currentTimeMillis())
+        pendingAbsenceChange = GradeAlertPlanner.absenceChange(previous.absences, merged.absences)
         extrasStore.save(merged)
         Log.d(
             TAG,

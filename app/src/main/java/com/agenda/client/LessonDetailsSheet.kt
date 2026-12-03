@@ -16,7 +16,14 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 
-
+/**
+ * Нижняя шторка «Detalii lecție»: тема, сообщение учителя, оценка или пропуск, домашнее задание, ссылка на онлайн-урок.
+ * Показывает только то, что учитель реально заполнил.
+ *
+ * Если урок уже открывали, сначала сразу видно сохранённое с пометкой «сохранено 5 мин назад», а поверх идёт обновление
+ * с портала (см. AppHost.loadLessonDetails). Не вышло обновить (нет сети, страница портала не открыта): остаётся
+ * сохранённое с пометкой и причиной, плюс кнопка «Обновить».
+ */
 object LessonDetailsSheet {
 
     fun show(context: Context, host: AppHost, lesson: Lesson) {
@@ -36,6 +43,11 @@ object LessonDetailsSheet {
         ).joinToString(" · ")
         root.addView(text(context, whenText, 13f, R.color.wyg_text_secondary).also { top(it, context, 2) })
 
+        val status = text(context, "", 13f, R.color.wyg_text_secondary)
+        status.visibility = View.GONE
+        top(status, context, 8)
+        root.addView(status)
+
         val body = LinearLayout(context)
         body.orientation = LinearLayout.VERTICAL
         root.addView(body)
@@ -44,27 +56,50 @@ object LessonDetailsSheet {
         scroll.addView(root)
         dialog.setContentView(scroll)
 
+        fun setStatus(message: String?) {
+            status.text = message.orEmpty()
+            status.visibility = if (message.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+
         fun start() {
             body.removeAllViews()
-            val bar = ProgressBar(context)
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            lp.gravity = Gravity.CENTER_HORIZONTAL
-            lp.topMargin = UiStyle.dp(context, 24)
-            lp.bottomMargin = UiStyle.dp(context, 16)
-            bar.layoutParams = lp
-            body.addView(bar)
+            val saved = host.cachedLessonDetails(lesson)
+            if (saved != null) {
+                // Сохранённое видно сразу, пока идёт обновление
+                render(context, body, saved.details)
+                setStatus("Сохранено ${DetailsAge.label(saved.savedAt, System.currentTimeMillis())}. Обновляю…")
+            } else {
+                setStatus(null)
+                val bar = ProgressBar(context)
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                lp.gravity = Gravity.CENTER_HORIZONTAL
+                lp.topMargin = UiStyle.dp(context, 24)
+                lp.bottomMargin = UiStyle.dp(context, 16)
+                bar.layoutParams = lp
+                body.addView(bar)
+            }
 
             host.loadLessonDetails(lesson) { result ->
                 if (!dialog.isShowing) return@loadLessonDetails // шторку уже закрыли
                 body.removeAllViews()
                 when (result) {
-                    is DetailsResult.Ok -> render(context, body, result.details)
+                    is DetailsResult.Ok -> {
+                        render(context, body, result.details)
+                        val age = DetailsAge.label(result.savedAt, System.currentTimeMillis())
+                        when {
+                            result.refreshError != null -> {
+                                // показано сохранённое, обновить не вышло: говорим, от какого времени и почему
+                                setStatus("Показаны сохранённые данные (${age}). ${result.refreshError.message}")
+                                body.addView(retryButton(context) { start() })
+                            }
+                            result.fromCache -> setStatus("Загружено $age")
+                            else -> setStatus(null)
+                        }
+                    }
                     is DetailsResult.Failed -> {
+                        setStatus(null)
                         body.addView(text(context, result.error.message, 15f, R.color.wyg_text_body).also { top(it, context, 16) })
-                        val retry = Button(context)
-                        retry.text = "Повторить"
-                        retry.setOnClickListener { start() }
-                        body.addView(retry)
+                        body.addView(retryButton(context) { start() })
                     }
                 }
             }
@@ -74,6 +109,14 @@ object LessonDetailsSheet {
         dialog.behavior.skipCollapsed = true
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         start()
+    }
+
+    private fun retryButton(context: Context, onClick: () -> Unit): Button {
+        val retry = Button(context)
+        retry.text = "Обновить"
+        retry.setOnClickListener { onClick() }
+        top(retry, context, 12)
+        return retry
     }
 
     private fun render(context: Context, body: LinearLayout, d: LessonDetails) {
@@ -136,10 +179,10 @@ object LessonDetailsSheet {
             any = true
         }
 
-        if (!any) body.addView(text(context, "Нет информации урока,возможно учитель не заполнил", 15f, R.color.wyg_text_secondary).also { top(it, context, 16) })
+        if (!any) body.addView(text(context, "Учитель пока ничего не заполнил для этого урока", 15f, R.color.wyg_text_secondary).also { top(it, context, 16) })
     }
 
-
+    // ---------- мелкие помощники ----------
 
     private fun section(context: Context, body: LinearLayout, title: String, content: String) {
         body.addView(label(context, title))
