@@ -39,8 +39,8 @@ class HomeLogicTest {
         val hw = HomeLogic.homeworkSoon(extras, today)
         assertEquals(
             listOf(
-                HomeHw(DiaryLogic.dayTitle("2026-11-25"), "Matematică", "упр. 5"),
-                HomeHw(DiaryLogic.dayTitle("2026-11-26"), "Fizică", "§12")
+                HomeHw(DiaryLogic.dayTitle("2026-11-25"), "Matematică", "упр. 5", "2026-11-25"),
+                HomeHw(DiaryLogic.dayTitle("2026-11-26"), "Fizică", "§12", "2026-11-26")
             ),
             hw
         )

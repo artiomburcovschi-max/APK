@@ -13,6 +13,11 @@ class PortalExtrasStore(context: Context, profile: String = "") {
 
     private val appContext = context.applicationContext
 
+    // Когда последний раз загружали полную историю (все месяцы семестра): от этого зависит, листать ли прошлые месяцы
+    private val meta = appContext.getSharedPreferences(
+        if (profile.isEmpty()) "extras_meta" else "extras_meta_$profile", Context.MODE_PRIVATE
+    )
+
     // у ребёнка без суффикса прежнее имя файла: старые данные не теряются
     private val file = File(context.filesDir, if (profile.isEmpty()) "extras.json" else "extras_$profile.json")
 
@@ -44,8 +49,16 @@ class PortalExtrasStore(context: Context, profile: String = "") {
         LessonNotifier.refresh(appContext)  // и уведомление «Урок сейчас»
     }
 
+    /** Время (epoch мс) последней полной загрузки истории; 0, если её ещё не было (см. RefreshHistory). */
+    fun historyFullAt(): Long = meta.getLong("history_full_at", 0L)
+
+    fun markHistoryFull(at: Long) {
+        meta.edit().putLong("history_full_at", at).apply()
+    }
+
     @Synchronized
     fun clear() {
+        meta.edit().clear().apply()
         file.delete()
         File(file.parentFile, file.name + ".tmp").delete()
         LessonWidget.refreshAll(appContext) // после выхода из аккаунта уроки не должны висеть на рабочем столе

@@ -7,7 +7,7 @@ plugins {
 
 // Переменные версии приложения перед блоком android
 val vMajor = 0
-val vMinor = 14
+val vMinor = 15
 val vPatch = 0
 
 android {
@@ -50,9 +50,11 @@ android {
             // Подключаем созданную конфигурацию подписи ключом
             signingConfig = signingConfigs.getByName("release")
 
-            // ОТКЛЮЧАЕМ оптимизацию и сжатие кода, чтобы не было конфликтов с Kotlin-классами
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8: сжатие и обфускация кода, удаление неиспользуемых ресурсов. Что нельзя трогать (мост WebView и т.п.),
+            // перечислено в proguard-rules.pro; карта переименований лежит в build/outputs/mapping/release/mapping.txt
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -74,6 +76,8 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
     testImplementation(libs.junit)
+    // Настоящий org.json для локальных тестов: в android.jar его методы-заглушки падают с «not mocked»
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
 }

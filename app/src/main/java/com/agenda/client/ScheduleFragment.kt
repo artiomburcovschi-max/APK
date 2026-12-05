@@ -189,7 +189,11 @@ class ScheduleFragment : Fragment(R.layout.fragment_schedule) {
         val key = when (state) {
             is ClockState.InLesson -> "L" + state.current.lesson.order
             is ClockState.Break -> "B" + state.previous.lesson.order
-            else -> state.javaClass.simpleName
+            // Явные ключи вместо имени класса: R8 переименует классы, а ключ должен быть стабильным и понятным
+            is ClockState.NoData -> "none"
+            is ClockState.BeforeFirst -> "before"
+            is ClockState.Finished -> "finished"
+            is ClockState.DayOff -> "dayoff"
         }
         if (key != lastStateKey) {
             lastStateKey = key

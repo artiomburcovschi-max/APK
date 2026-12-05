@@ -62,6 +62,13 @@ class CredentialStore(context: Context) {
     /** Тип аккаунта. Если не записан (вход сделан в старой версии), то это родитель. */
     fun loadType(): AccountType = AccountType.fromKey(prefs.getString("t", null))
 
+    /** Только логин (он не секрет и нужен для экрана «Аккаунт»): пароль при этом не расшифровывается. */
+    fun loadUsername(): String? = prefs.getString("u", null)?.let { decrypt(it) }
+
+    /** Есть ли сохранённый вход. Пароль не расшифровывается: его читаем только в момент, когда он нужен форме входа. */
+    fun hasCredentials(): Boolean = loadUsername() != null && prefs.getString("p", null) != null
+
+    /** Логин и пароль вместе. Вызывать только там, где они реально нужны (форма входа на странице портала). */
     fun load(): Pair<String, String>? {
         val u = prefs.getString("u", null)?.let { decrypt(it) } ?: return null
         val p = prefs.getString("p", null)?.let { decrypt(it) } ?: return null

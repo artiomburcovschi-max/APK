@@ -6,6 +6,7 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -24,9 +25,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val status: TextView = root.findViewById(R.id.tvHomeStatus)
         val refresh: Button = root.findViewById(R.id.btnHomeRefresh)
         val progressPanel: View = root.findViewById(R.id.homeProgressPanel)
-        val progressAction: TextView = root.findViewById(R.id.tvHomeProgressAction)
+        val progressPercent: TextView = root.findViewById(R.id.tvHomeProgressPercent)
         val progressHide: Button = root.findViewById(R.id.btnHomeProgressHide)
         val progressBar: LinearProgressIndicator = root.findViewById(R.id.homeProgressBar)
+        val smooth = SmoothProgress(progressBar) // плавное движение полоски
         val liveCard: View = root.findViewById(R.id.cardHomeLive)
         val liveTitle: TextView = root.findViewById(R.id.tvHomeLiveTitle)
         val countdown: TextView = root.findViewById(R.id.tvHomeCountdown)
@@ -110,10 +112,11 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         // Панель видна, пока идёт обновление и человек её не скрыл (строка статуса с процентом остаётся всегда)
         if (progress != null && !h.progressHidden) {
             views.progressPanel.visibility = View.VISIBLE
-            views.progressAction.text = "Сейчас: ${progress.stage.label}"
-            views.progressBar.setProgressCompat(progress.percent, true)
+            views.progressPercent.text = "${progress.percent}%"
+            views.smooth.setTarget(progress.percent)
         } else {
             views.progressPanel.visibility = View.GONE
+            views.smooth.cancel() // следующее обновление начнёт полоску с нуля
         }
     }
 
@@ -187,14 +190,29 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     private fun renderHomework() {
         val h = host ?: return
         val views = ui ?: return
-        val items = HomeLogic.homeworkSoon(h.extras, DiaryLogic.todayIso())
+        val today = DiaryLogic.todayIso()
+        val doneStore = HomeworkDoneStore(requireContext(), ChildStore(requireContext()).profileKey())
+        val done = doneStore.load(today)
+        // Несделанные идут первыми, выполненные после них (приглушены): видно, что ещё осталось
+        val items = HomeLogic.homeworkSoon(h.extras, today, done = done)
         views.hwContainer.removeAllViews()
         views.hwEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         val inflater = LayoutInflater.from(requireContext())
         for (item in items) {
             val row = inflater.inflate(R.layout.item_home_hw, views.hwContainer, false)
-            row.findViewById<TextView>(R.id.tvHomeHwWhen).text = item.dayTitle + " · " + item.subject
-            row.findViewById<TextView>(R.id.tvHomeHwText).text = item.text
+            val whenText = row.findViewById<TextView>(R.id.tvHomeHwWhen)
+            val text = row.findViewById<TextView>(R.id.tvHomeHwText)
+            val check = row.findViewById<CheckBox>(R.id.cbHomeHwDone)
+            whenText.text = item.dayTitle + " · " + item.subject
+            text.text = item.text
+
+            check.isChecked = HomeworkDoneLogic.isDone(done, item.doneKey)
+            HwDoneStyle.apply(row, listOf(text), check.isChecked)
+            check.setOnCheckedChangeListener { _, isChecked ->
+                doneStore.setDone(item.doneKey, isChecked)
+                // порядок меняется: сделанное уходит в конец, видно следующее несделанное; перерисовываем не посреди нажатия
+                check.post { renderHomework() }
+            }
             views.hwContainer.addView(row)
         }
     }
@@ -203,6 +221,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         handler.removeCallbacks(ticker)
         host?.setStateListener(null) // слушатель в AppHost один на всё приложение: снимаем за собой
         host = null
+        ui?.smooth?.cancel()
         ui = null
         super.onDestroyView()
     }

@@ -275,26 +275,6 @@
                         android:text="9.5" />
                 </com.google.android.material.chip.ChipGroup>
 
-                <com.google.android.material.textfield.TextInputLayout
-                    android:id="@+id/tilGoalThesis"
-                    style="?attr/textInputOutlinedStyle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:hint="Оценка за тезу (1–10), если есть"
-                    android:visibility="gone"
-                    app:helperText="Выставленная или предполагаемая: итог считается как среднее между средним баллом и тезой"
-                    app:helperTextEnabled="true">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etGoalThesis"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="number"
-                        android:maxLength="2"
-                        android:singleLine="true" />
-                </com.google.android.material.textfield.TextInputLayout>
-
                 <TextView
                     android:id="@+id/tvGoalHint"
                     android:layout_width="match_parent"
@@ -365,7 +345,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="А что если получить…"
+                            android:text="А что, если…"
                             android:textColor="@color/wyg_text_primary"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -374,7 +354,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Нажимай на оценки: покажу, как изменятся средний выбранного предмета и общий. Настоящие данные не меняются."
+                            android:text="Нажимай на текущие оценки и выбери оценку за тезу (сессию): покажу, как изменятся итог по предмету и общий средний. Настоящие оценки не меняются."
                             android:textColor="@color/wyg_text_secondary"
                             android:textSize="13sp" />
 
@@ -421,6 +401,39 @@
                                 android:text="10" />
                         </com.google.android.material.chip.ChipGroup>
 
+                        <!-- Оценка за тезу: «без тезы» или 1..10. Часть того же сценария; выбор запоминается и для цели выше -->
+                        <LinearLayout
+                            android:id="@+id/whatIfThesisBlock"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:text="Оценка за тезу (сессию)"
+                                android:textColor="@color/wyg_text_primary"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <com.google.android.material.chip.ChipGroup
+                                android:id="@+id/chipsWhatIfThesis"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                app:selectionRequired="true"
+                                app:singleSelection="true" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Итог с тезой: среднее между средним баллом и оценкой за тезу. Выбранная теза учитывается и в цели выше."
+                                android:textColor="@color/wyg_text_secondary"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
                         <TextView
                             android:id="@+id/tvWhatIfAdded"
                             android:layout_width="match_parent"
@@ -440,13 +453,15 @@
                             android:textSize="15sp"
                             android:visibility="gone" />
 
-                        <Button
+                        <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnWhatIfReset"
-                            style="?android:attr/borderlessButtonStyle"
+                            style="@style/Widget.MaterialComponents.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Сбросить"
+                            android:textColor="@color/wyg_primary"
                             android:visibility="gone" />
+
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>

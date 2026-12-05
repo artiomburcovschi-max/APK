@@ -66,10 +66,10 @@ class CleanSubjectTest(unittest.TestCase):
                   "Merge branch 'main'", "fixup! что-то", "squash! что-то", "WIP", "wip: потом", "", "  ", "feat:"]:
             self.assertIsNone(clean_subject(s), s)
 
-    def test_long_subject_is_cut(self):
-        out = clean_subject("a" * 300)
-        self.assertEqual(len(out), 120)
-        self.assertTrue(out.endswith("…"))
+    def test_long_subject_is_kept_whole(self):
+        long = "слово " * 100
+        self.assertEqual(clean_subject(long), long.strip()[0].upper() + long.strip()[1:])
+        self.assertGreater(len(clean_subject("a" * 300)), 250)
 
     def test_unknown_prefix_like_a_sentence_is_kept(self):
         self.assertEqual(clean_subject("Важно: перешли на новый адрес"), "Важно: перешли на новый адрес")
@@ -80,7 +80,11 @@ class NotesFromSubjectsTest(unittest.TestCase):
         subjects = ["feat: А", "chore: мусор", "fix: Б", "feat: а", "В"]
         self.assertEqual(notes_from_subjects(subjects), "А\nБ\nВ")
 
-    def test_cap(self):
+    def test_no_cap_by_default(self):
+        subjects = [f"feat: пункт {i}" for i in range(40)]
+        self.assertEqual(len(notes_from_subjects(subjects).splitlines()), 40)
+
+    def test_explicit_cap(self):
         subjects = [f"feat: пункт {i}" for i in range(20)]
         self.assertEqual(len(notes_from_subjects(subjects, 5).splitlines()), 5)
 
@@ -114,12 +118,12 @@ class GitNotesTest(unittest.TestCase):
 
     def test_subjects_since_a_tag_skip_merges_in_git_itself(self):
         git = FakeGit({("log", "--no-merges", "--pretty=format:%s", "v0.12.0..HEAD"): "feat: А\nchore: Б"})
-        self.assertEqual(git_subjects("v0.12.0", 32, git), ["feat: А", "chore: Б"])
-        self.assertEqual(git_subjects("v0.99", 32, FakeGit({})), [])
+        self.assertEqual(git_subjects("v0.12.0", 30, git), ["feat: А", "chore: Б"])
+        self.assertEqual(git_subjects("v0.99", 30, FakeGit({})), [])
 
     def test_without_a_tag_the_last_commits_are_used(self):
-        git = FakeGit({("log", "--no-merges", "--pretty=format:%s", "-n", "32"): "fix: Раз"})
-        self.assertEqual(git_subjects(None, 32, git), ["fix: Раз"])
+        git = FakeGit({("log", "--no-merges", "--pretty=format:%s", "-n", "30"): "fix: Раз"})
+        self.assertEqual(git_subjects(None, 30, git), ["fix: Раз"])
 
     def test_collect_end_to_end_and_logging(self):
         git = FakeGit({

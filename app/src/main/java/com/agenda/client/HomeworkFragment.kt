@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -19,11 +20,23 @@ class HomeworkFragment : Fragment(R.layout.fragment_homework) {
 
         val container = view.findViewById<LinearLayout>(R.id.homeworkContainer)
         val tvEmpty = view.findViewById<TextView>(R.id.tvHomeworkEmpty)
+        val tvProgress = view.findViewById<TextView>(R.id.tvHomeworkProgress)
+        // Отметки «Сделано» этого ребёнка: только на телефоне
+        val doneStore = HomeworkDoneStore(requireContext(), ChildStore(requireContext()).profileKey())
 
         fun render() {
             container.removeAllViews()
-            val rows = HomeworkLogic.rows(h.extras, DiaryLogic.todayIso())
+            val today = DiaryLogic.todayIso()
+            val rows = HomeworkLogic.rows(h.extras, today)
             tvEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+
+            var done = doneStore.load(today)
+            fun showProgress() {
+                val line = HomeworkDoneLogic.progressLine(HomeworkDoneLogic.progress(rows, done))
+                tvProgress.text = line.orEmpty()
+                tvProgress.visibility = if (line == null) View.GONE else View.VISIBLE
+            }
+            showProgress()
 
             val inflater = LayoutInflater.from(requireContext())
             for (row in rows) {
@@ -53,9 +66,23 @@ class HomeworkFragment : Fragment(R.layout.fragment_homework) {
                         }
                     )
                     is HwRow.Item -> container.addView(
-                        inflater.inflate(R.layout.item_hw_item, container, false).also {
-                            it.findViewById<TextView>(R.id.tvHwSubject).text = row.subject
-                            it.findViewById<TextView>(R.id.tvHwText).text = row.text
+                        inflater.inflate(R.layout.item_hw_item, container, false).also { card ->
+                            val subject = card.findViewById<TextView>(R.id.tvHwSubject)
+                            val text = card.findViewById<TextView>(R.id.tvHwText)
+                            val check = card.findViewById<CheckBox>(R.id.cbHwDone)
+                            subject.text = row.subject
+                            text.text = row.text
+
+                            // Выполненное приглушено и зачёркнуто: сразу видно, что ещё осталось сделать
+                            val key = HomeworkDoneLogic.key(row.date, row.subject, row.text)
+                            check.isChecked = HomeworkDoneLogic.isDone(done, key)
+                            HwDoneStyle.apply(card, listOf(subject, text), check.isChecked)
+                            check.setOnCheckedChangeListener { _, isChecked ->
+                                doneStore.setDone(key, isChecked)
+                                done = HomeworkDoneLogic.with(done, key, isChecked)
+                                HwDoneStyle.apply(card, listOf(subject, text), isChecked)
+                                showProgress()
+                            }
                         }
                     )
                 }

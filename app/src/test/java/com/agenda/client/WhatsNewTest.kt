@@ -38,14 +38,27 @@ class WhatsNewTest {
     }
 
     @Test
-    fun longLinesAreCutAndTheListIsCapped() {
-        val long = "x".repeat(500)
-        val one = WhatsNewText.items(long).single()
-        assertEquals(WhatsNewText.MAX_LENGTH, one.length)
-        assertTrue(one.endsWith("…"))
+    fun longLinesAndLongListsAreKeptWhole() {
+        val long = "слово ".repeat(200).trim() // около 1200 символов
+        assertEquals(listOf(long), WhatsNewText.items(long))
 
-        val many = (1..20).joinToString("\n") { "Пункт $it" }
-        assertEquals(WhatsNewText.MAX_ITEMS, WhatsNewText.items(many).size)
+        val many = (1..30).map { "Пункт $it" }
+        assertEquals(many, WhatsNewText.items(many.joinToString("\n")))
+    }
+
+    @Test
+    fun theTextOfAnItemIsNeverChanged() {
+        val tricky = "Исправлено: пропуски «Nu» -> «Da» (в т.ч. 1.5–2 балла); см. https://example.com/a?b=1&c=2"
+        assertEquals(listOf(tricky), WhatsNewText.items("- " + tricky))
+    }
+
+    // ---------- размеры окна ----------
+
+    @Test
+    fun bodyTakesAtMostAboutHalfOfTheScreen() {
+        assertEquals(1100, WhatsNewLayout.maxBodyHeightPx(2000))
+        assertEquals(594, WhatsNewLayout.maxBodyHeightPx(1080)) // ландшафт: меньше места, но текст прокручивается
+        assertTrue(WhatsNewLayout.maxBodyHeightPx(0) >= 1)
     }
 
     // ---------- чьи это пункты ----------

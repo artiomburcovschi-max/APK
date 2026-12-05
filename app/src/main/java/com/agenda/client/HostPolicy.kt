@@ -25,4 +25,34 @@ object HostPolicy {
         if (h.isEmpty()) return false
         return blockedDomains.any { h == it || h.endsWith(".$it") }
     }
+
+    /**
+     * Тяжёлые файлы, которые скрытому WebView не нужны: приложение читает DOM и тексты, а не смотрит страницу.
+     * Картинки, шрифты и видео/звук по расширению пути. Скрипты, стили и страницы портала не трогаем: на них держится APEX.
+     * Элементы <img> на странице остаются (кнопки входа ищутся по их alt), просто их картинка не скачивается.
+     */
+    private val heavyExtensions = setOf(
+        "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg",
+        "woff", "woff2", "ttf", "otf", "eot",
+        "mp4", "webm", "mov", "avi", "mkv", "mp3", "ogg", "wav", "m4a"
+    )
+
+    fun isHeavyAsset(path: String?): Boolean {
+        if (path.isNullOrEmpty()) return false
+        val clean = path.substringBefore('?').substringBefore('#').trimEnd('/')
+        val name = clean.substringAfterLast('/')
+        if (!name.contains('.')) return false
+        return name.substringAfterLast('.').lowercase(Locale.ROOT) in heavyExtensions
+    }
+
+    const val PORTAL_HOST = "agenda.sime.md"
+
+    /** Адрес принадлежит порталу (сам домен или его поддомен). «evilagenda.sime.md» и «agenda.sime.md.evil.com» не подходят. */
+    fun isPortalHost(host: String?): Boolean {
+        val h = host?.trim()?.trimEnd('.')?.lowercase(Locale.ROOT) ?: return false
+        return h == PORTAL_HOST || h.endsWith(".$PORTAL_HOST")
+    }
+
+    /** Блокировать ли запрос: чужой адрес из списка выше или тяжёлый файл. */
+    fun shouldBlock(host: String, path: String?): Boolean = isBlocked(host) || isHeavyAsset(path)
 }

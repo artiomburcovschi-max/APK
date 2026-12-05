@@ -25,3 +25,5 @@ keystore.properties
 node_modules/
 .wrangler/
 
+# Готовые APK и служебные файлы release-сборки: хранятся в релизах GitHub, а не в репозитории
+app/release/

@@ -13,6 +13,10 @@ object ThesisMath {
     /** Вес тезы в итоговой оценке, в процентах. 50 = «среднее между средним и тезой». */
     const val WEIGHT_PERCENT = 50
 
+    /** Допустимые оценки за тезу (те же, что и у остальных оценок). */
+    const val MIN_THESIS = GoalPlanner.MIN_GRADE
+    const val MAX_THESIS = GoalPlanner.MAX_GRADE
+
     /** Теза должна быть целой оценкой от 1 до 10; всё остальное считаем «тезы нет». */
     fun normalize(thesis: Int?): Int? =
         thesis?.takeIf { it in GoalPlanner.MIN_GRADE..GoalPlanner.MAX_GRADE }

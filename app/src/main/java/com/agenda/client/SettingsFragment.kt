@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.Button
 import android.widget.CompoundButton
 import android.widget.RadioGroup
 import android.widget.Toast
@@ -87,6 +88,11 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
         notifyListener = listener
         notify.setOnCheckedChangeListener(listener)
+
+        // Полное обновление истории: заново листает все месяцы семестра (см. RefreshHistory)
+        view.findViewById<Button>(R.id.btnFullRefresh).setOnClickListener {
+            (requireActivity() as? AppHost)?.requestFullRefresh()
+        }
 
         // Уведомления о новых оценках и пропусках: тоже только если разрешено и в приложении, и в системе
         val gradeNotify = view.findViewById<SwitchCompat>(R.id.swGradeNotify)

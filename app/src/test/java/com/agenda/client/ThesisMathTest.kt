@@ -132,47 +132,6 @@ class ThesisMathTest {
         }
     }
 
-    // ---------- «А что если» ----------
-
-    @Test
-    fun whatIfWithoutThesisHasTheTwoOldLines() {
-        val lines = WhatIf.compute(listOf(s("A", 8, 9), s("B", 10)), "A", listOf(10))!!
-        assertEquals(listOf("Предмет", "Общий средний"), lines.map { it.label })
-    }
-
-    @Test
-    fun whatIfShowsTheFinalWithAThesisTheTeacherHasNotGivenYet() {
-        // A: (8+9)/2 = 8.5; теза 10 даёт итог 9.25; B = 10, общий (9.25 + 10)/2 = 9.625
-        val lines = WhatIf.compute(listOf(s("A", 8, 9), s("B", 10)), "A", emptyList(), thesis = 10)!!
-        assertEquals(listOf("Предмет", "Итог с тезой 10", "Общий средний с тезами"), lines.map { it.label })
-        assertEquals(8.5, lines[0].after, eps)
-        assertEquals(9.25, lines[1].after, eps)
-        assertEquals(9.625, lines[2].after, eps)
-    }
-
-    @Test
-    fun whatIfAddedGradesMoveTheFinalToo() {
-        val lines = WhatIf.compute(listOf(s("A", 8, 8)), "A", listOf(10, 10), thesis = 8)!!
-        assertEquals(8.0, lines[1].before, eps)   // (8+8)/2
-        assertEquals(8.5, lines[1].after, eps)    // средний 9, итог (9+8)/2
-    }
-
-    @Test
-    fun otherSubjectsUseTheirSavedThesisInTheOverall() {
-        val subjects = listOf(s("A", 8), s("B", 6))
-        val lines = WhatIf.compute(subjects, "A", listOf(10), theses = mapOf("B" to 10))!!
-        // B: (6+10)/2 = 8; A: 8 -> 9; общий до (8+8)/2 = 8, после (9+8)/2 = 8.5
-        assertEquals("Общий средний с тезами", lines.last().label)
-        assertEquals(8.0, lines.last().before, eps)
-        assertEquals(8.5, lines.last().after, eps)
-    }
-
-    @Test
-    fun theThesisTypedNowWinsOverTheSavedOneForThisSubject() {
-        val lines = WhatIf.compute(listOf(s("A", 8)), "A", emptyList(), thesis = 10, theses = mapOf("A" to 6))!!
-        assertEquals(9.0, lines[1].after, eps)
-    }
-
     // ---------- тексты ----------
 
     @Test

@@ -17,6 +17,7 @@
 Что попадёт в notes: темы коммитов (git log --no-merges) от последнего тега до HEAD, по одной на строку.
 Если HEAD сам стоит на последнем теге (релиз уже помечен), берутся коммиты от предыдущего тега.
 Пропускаются служебные: merge, fixup!/squash!, WIP и типы chore/test/ci/docs/build/style/refactor.
+Ничего не обрезается: ни длинные темы, ни длинный список (окно «Что нового» прокручивается); --max-notes N ограничивает число пунктов.
 У feat:/fix:/perf: префикс убирается. Эти строки читают люди в окне «Что нового», поэтому тему
 коммита лучше писать понятно для пользователя. Что именно вошло, скрипт пишет в stderr (JSON идёт в stdout).
 --notes "..." главнее: если он задан, git не читается. --since-tag v0.12.0 задаёт начало вручную.
@@ -47,7 +48,6 @@ INTERNAL_TYPES = {"chore", "test", "tests", "ci", "docs", "build", "style", "ref
 USER_TYPES = {"feat", "feature", "fix", "perf"}
 _TYPE_PREFIX = re.compile(r"^([a-zA-Z]+)(\([^)]*\))?!?:\s*(.*)$")
 _SKIP_START = ("merge ", "merge:", "fixup!", "squash!", "wip", "revert ", "initial commit")
-MAX_NOTE_LENGTH = 120
 
 
 def clean_subject(subject):
@@ -65,14 +65,11 @@ def clean_subject(subject):
     text = text.rstrip(". ").strip()
     if not text:
         return None
-    text = text[0].upper() + text[1:]
-    if len(text) > MAX_NOTE_LENGTH:
-        text = text[: MAX_NOTE_LENGTH - 1].rstrip() + "…"
-    return text
+    return text[0].upper() + text[1:]  # тему не обрезаем: окно «Что нового» в приложении прокручивается
 
 
-def notes_from_subjects(subjects, max_items=8):
-    """Список тем коммитов -> notes: по строке на пункт, без повторов, не больше max_items."""
+def notes_from_subjects(subjects, max_items=0):
+    """Список тем коммитов -> notes: по строке на пункт, без повторов. max_items=0: все, иначе не больше max_items."""
     seen = set()
     lines = []
     for subject in subjects:
@@ -81,7 +78,7 @@ def notes_from_subjects(subjects, max_items=8):
             continue
         seen.add(line.lower())
         lines.append(line)
-        if len(lines) >= max_items:
+        if max_items and len(lines) >= max_items:
             break
     return "\n".join(lines)
 
@@ -105,23 +102,27 @@ def last_tag(git=run_git):
     return tag
 
 
-def git_subjects(since_tag, limit, git=run_git):
-    """Темы коммитов (без merge) от тега до HEAD; без тега последние limit штук."""
+NO_TAG_LIMIT = 30  # тегов нет: берём столько последних коммитов
+
+
+def git_subjects(since_tag, limit=NO_TAG_LIMIT, git=run_git):
+    """Темы коммитов (без merge) от тега до HEAD (все); без тега последние limit штук."""
     args = ["log", "--no-merges", "--pretty=format:%s"]
     args += [since_tag + "..HEAD"] if since_tag else ["-n", str(limit)]
     out = git(args)
     return out.splitlines() if out else []
 
 
-def collect_git_notes(since_tag=None, max_items=8, git=run_git, log=None):
-    """notes из git. since_tag не задан: берётся последний тег. log(text) получает пояснения для автора релиза."""
+def collect_git_notes(since_tag=None, max_items=0, git=run_git, log=None):
+    """notes из git. since_tag не задан: берётся последний тег. max_items=0: все пункты.
+    log(text) получает пояснения для автора релиза."""
     log = log or (lambda text: None)
     tag = since_tag or last_tag(git)
     if tag:
         log(f"notes из коммитов с {tag}")
     else:
         log("тегов нет: беру последние коммиты")
-    subjects = git_subjects(tag, max_items * 4, git)
+    subjects = git_subjects(tag, NO_TAG_LIMIT, git)
     notes = notes_from_subjects(subjects, max_items)
     if not notes:
         log("подходящих коммитов не нашлось, notes будет пустым")
@@ -155,7 +156,8 @@ def main():
     p.add_argument("--notes-from-git", action="store_true",
                    help="собрать notes из коммитов с последнего тега (если --notes не задан)")
     p.add_argument("--since-tag", default=None, help="с какого тега брать коммиты (по умолчанию последний)")
-    p.add_argument("--max-notes", type=int, default=8, help="сколько пунктов максимум (по умолчанию 8)")
+    p.add_argument("--max-notes", type=int, default=0,
+                   help="сколько пунктов максимум (по умолчанию 0: все; окно в приложении прокручивается)")
     a = p.parse_args()
     notes = a.notes
     if not notes and a.notes_from_git:

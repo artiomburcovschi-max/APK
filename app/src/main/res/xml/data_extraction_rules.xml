@@ -6,6 +6,8 @@
         <exclude domain="sharedpref" path="snapshot.xml" />
         <exclude domain="sharedpref" path="goals.xml" />
         <exclude domain="sharedpref" path="theses.xml" />
+        <exclude domain="sharedpref" path="hw_done.xml" />
+        <exclude domain="sharedpref" path="extras_meta.xml" />
         <exclude domain="file" path="lesson_details" />
         <exclude domain="file" path="extras.json" />
         <exclude domain="database" path="grades.db" />

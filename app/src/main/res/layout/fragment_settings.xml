@@ -121,6 +121,37 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <!-- Данные: полное обновление истории -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Данные"
+            android:textColor="@color/wyg_text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnFullRefresh"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Полное обновление" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Обычное обновление берёт только текущий месяц, а прошлые месяцы семестра уже лежат на телефоне. Полное заново загружает всю историю семестра: дольше, но нужно, если в прошлых месяцах что-то не сходится. Само оно делается раз в несколько дней."
+            android:textColor="@color/wyg_text_secondary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
     <!-- Анонимная статистика. Скрывается кодом, пока в StatsConfig не указан адрес сервера -->
     <LinearLayout
         android:id="@+id/statsSection"

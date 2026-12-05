@@ -32,8 +32,9 @@ class GradesFragment : Fragment(R.layout.fragment_grades) {
         view.findViewById<Button>(R.id.btnRefresh).setOnClickListener { h.requestRefresh() }
 
         val panel = view.findViewById<View>(R.id.progressPanel)
-        val tvAction = view.findViewById<TextView>(R.id.tvProgressAction)
+        val tvPercent = view.findViewById<TextView>(R.id.tvProgressPercent)
         val bar = view.findViewById<LinearProgressIndicator>(R.id.progressBar)
+        val smooth = SmoothProgress(bar).also { smoothBar = it }
         view.findViewById<Button>(R.id.btnProgressHide).setOnClickListener { h.hideProgress() }
 
         fun render() {
@@ -49,17 +50,22 @@ class GradesFragment : Fragment(R.layout.fragment_grades) {
             val progress = h.progress
             if (progress != null && !h.progressHidden) {
                 panel.visibility = View.VISIBLE
-                tvAction.text = "Сейчас: ${progress.stage.label}"
-                bar.setProgressCompat(progress.percent, true)
+                tvPercent.text = "${progress.percent}%"
+                smooth.setTarget(progress.percent)
             } else {
                 panel.visibility = View.GONE
+                smooth.cancel() // следующее обновление начнёт полоску с нуля
             }
         }
         h.setStateListener { render() }
         render()
     }
 
+    private var smoothBar: SmoothProgress? = null
+
     override fun onDestroyView() {
+        smoothBar?.cancel()
+        smoothBar = null
         // Отписываемся, иначе Activity держит ссылку на мёртвый экран
         host?.setStateListener(null)
         host = null

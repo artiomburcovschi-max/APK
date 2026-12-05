@@ -1,17 +1,15 @@
 package com.agenda.client
 
-/** Превращает поле notes из latest.json в короткий список строк для окна «Что нового» (чистый Kotlin). */
+/** Превращает поле notes из latest.json в список строк для окна «Что нового» (чистый Kotlin). */
 object WhatsNewText {
-
-    const val MAX_ITEMS = 8
-    const val MAX_LENGTH = 160
 
     private val bullet = Regex("""^\s*(?:[-*•·–—]+|\d+[.)])\s*""")
 
     /**
      * Одна строка = один пункт (так notes собирает tools/make_latest_json.py из коммитов). Маркеры списка
-     * («- », «• », «1.») убираем, пустое и повторы выбрасываем, длинное обрезаем, лишние пункты отбрасываем.
-     * Одна фраза без переносов тоже годится: получится один пункт.
+     * («- », «• », «1.») убираем, пустое и повторы выбрасываем. Ничего не обрезаем: ни длинные строки, ни длинный
+     * список: окно прокручивается (см. WhatsNewDialog), так что читается всё. Одна фраза без переносов тоже годится:
+     * получится один пункт.
      */
     fun items(notes: String?): List<String> {
         if (notes.isNullOrBlank()) return emptyList()
@@ -20,11 +18,20 @@ object WhatsNewText {
         for (raw in notes.lines()) {
             val line = raw.replace(bullet, "").trim()
             if (line.isEmpty() || !seen.add(line.lowercase())) continue
-            result.add(if (line.length > MAX_LENGTH) line.take(MAX_LENGTH - 1).trimEnd() + "…" else line)
-            if (result.size == MAX_ITEMS) break
+            result.add(line)
         }
         return result
     }
+}
+
+/** Размеры окна «Что нового» (чистый Kotlin): сколько экрана может занять прокручиваемый текст. */
+object WhatsNewLayout {
+
+    /** Сколько процентов высоты экрана максимум занимает текст; остальное это заголовок и кнопка. */
+    const val MAX_HEIGHT_PERCENT = 55
+
+    /** Предельная высота текстовой части окна в пикселях для экрана такой высоты (не меньше одного пикселя). */
+    fun maxBodyHeightPx(screenHeightPx: Int): Int = maxOf(1, screenHeightPx * MAX_HEIGHT_PERCENT / 100)
 }
 
 /** Когда показывать «Что нового» после обновления приложения (чистый Kotlin). */

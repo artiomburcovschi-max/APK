@@ -3,9 +3,11 @@ package com.agenda.client
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
@@ -14,6 +16,7 @@ import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -28,6 +31,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.annotation.Keep
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.view.ViewCompat
@@ -62,8 +66,7 @@ class MainActivity : AppCompatActivity(), AppHost {
     private lateinit var store: CredentialStore
     private lateinit var childStore: ChildStore
 
-    private var usernameIntent: String = ""
-    private var passwordIntent: String = ""
+    // Пароль в полях Activity не живёт: его читает CredentialStore только в момент, когда на странице найдена форма входа
     private var accountTypeValue: AccountType = AccountType.PARENT
 
     private val client = OkHttpClient()
@@ -75,6 +78,21 @@ class MainActivity : AppCompatActivity(), AppHost {
     private var extrasState: PortalExtras = PortalExtras()  // уроки, ДЗ, учителя, пропуски
     private var progressState: RefreshProgress? = null   // null = обновление не идёт
     private var progressHiddenState = false
+
+    // Сторож обновления (RefreshWatchdog). Время в elapsedRealtime: идёт и пока телефон спит, и не зависит от перевода часов
+    private val watchdogHandler = Handler(Looper.getMainLooper())
+    private var refreshStartedAt = 0L
+    private var lastSignalAt = 0L
+    private val watchdogTick = object : Runnable {
+        override fun run() {
+            checkWatchdog()
+            if (progressState != null) watchdogHandler.postDelayed(this, RefreshWatchdog.CHECK_INTERVAL_MS)
+        }
+    }
+
+    // Сколько прошлых месяцев листает скрипт в ЭТОМ обновлении (RefreshHistory) и сколько раз уже сбрасывали сеанс
+    private var refreshSteps = 0
+    private var sessionResets = 0
     private var stateListener: (() -> Unit)? = null
 
     // «Detalii lecție»: запросы к странице портала в скрытом WebView. Ответ приходит через AndroidBridge по номеру запроса.
@@ -95,7 +113,7 @@ class MainActivity : AppCompatActivity(), AppHost {
     // ---- AppHost ----
     override val grades: List<SubjectGrades> get() = gradesState
     override val status: String get() = statusState
-    override val username: String get() = usernameIntent
+    override val username: String get() = store.loadUsername().orEmpty()
     override val accountType: AccountType get() = accountTypeValue
     override val extras: PortalExtras get() = extrasState
 
@@ -152,6 +170,20 @@ class MainActivity : AppCompatActivity(), AppHost {
         }
     }
 
+    override fun requestFullRefresh() {
+        if (progressState != null) {
+            Toast.makeText(this, "Обновление уже идёт", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val wait = RefreshPolicy.manualWaitMs(cache.lastAttemptAt, System.currentTimeMillis())
+        if (wait > 0) {
+            Toast.makeText(this, "Данные свежие. Обновить можно через ${(wait + 999) / 1000} с", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, "Полное обновление: загружаю всю историю семестра", Toast.LENGTH_SHORT).show()
+        startRefresh(forceFull = true)
+    }
+
     override fun confirmLogout() {
         // Выход необратим (стирает историю), поэтому спрашиваем
         AlertDialog.Builder(this)
@@ -168,8 +200,7 @@ class MainActivity : AppCompatActivity(), AppHost {
 
         // Логин и пароль берём из защищённого хранилища, а не из Intent
         store = CredentialStore(this)
-        val creds = store.load()
-        if (creds == null) {
+        if (!store.hasCredentials()) {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
             return
@@ -183,8 +214,6 @@ class MainActivity : AppCompatActivity(), AppHost {
         detailsStore = LessonDetailsStore(this, profile) // загруженные «Detalii lecție» этого ребёнка, работают без сети
         extrasState = extrasStore.load()
         updater = UpdateChecker(this, client)
-        usernameIntent = creds.first
-        passwordIntent = creds.second
         accountTypeValue = store.loadType()
 
         setContentView(R.layout.activity_main)
@@ -229,11 +258,7 @@ class MainActivity : AppCompatActivity(), AppHost {
             val show = WhatsNewPolicy.shouldShow(current, lastSeen, installedAsUpdate, items)
             prefs.edit().putInt("last_seen_version_code", WhatsNewPolicy.nextSeen(current, lastSeen)).apply()
             if (!show) return
-            AlertDialog.Builder(this)
-                .setTitle("Что нового в ${info.versionName}")
-                .setMessage(items.joinToString("\n") { "• $it" })
-                .setPositiveButton("Понятно", null)
-                .show()
+            WhatsNewDialog.show(this, info.versionName, items) // прокручивается, текст не обрезается
         } catch (e: Exception) {
             Log.e(TAG, "Окно «Что нового» не показано: ${e.message}")
         }
@@ -245,6 +270,12 @@ class MainActivity : AppCompatActivity(), AppHost {
         // Activity: процесс может жить днями в списке недавних, и onCreate за это время не вызывается ни разу
         // (из-за этого свежая версия не появлялась, а после переустановки появлялась).
         if (!::webView.isInitialized) return // onCreate мог завершиться раньше (нет логина)
+
+        // Вернулись из фона: будим скрытый WebView (в фоне его таймеры замирают), а зависшее за это время обновление
+        // закрываем сразу, не дожидаясь очередной проверки сторожа
+        webView.onResume()
+        webView.resumeTimers()
+        if (progressState != null) checkWatchdog()
 
         // Автообновление оценок при КАЖДОМ выходе на экран, не только при создании: приложение может днями
         // жить в списке недавних, и тогда оценки так и оставались бы вчерашними. Частоту ограничивает
@@ -456,8 +487,14 @@ class MainActivity : AppCompatActivity(), AppHost {
 
     // ---- движок: WebView и вход на портал (логика из v9 без изменений) ----
     private fun setupWebView() {
-        webView.settings.javaScriptEnabled = true
-        webView.settings.domStorageEnabled = true
+        val ws = webView.settings
+        ws.javaScriptEnabled = true
+        ws.domStorageEnabled = true
+        // Скрытому WebView нужны только страницы портала по сети: доступ к файлам и чужим провайдерам содержимого закрыт
+        ws.allowFileAccess = false
+        ws.allowContentAccess = false
+        // Картинки не нужны: приложение читает DOM и тексты (кнопки входа ищутся по alt, а он остаётся)
+        ws.blockNetworkImage = true
         webView.addJavascriptInterface(WebAppInterface(), "AndroidBridge")
 
         webView.webChromeClient = object : WebChromeClient() {
@@ -470,12 +507,25 @@ class MainActivity : AppCompatActivity(), AppHost {
         webView.webViewClient = object : WebViewClient() {
             // Не пускаем во встроенный браузер YouTube, иконки и счётчики (см. HostPolicy)
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val host = request?.url?.host ?: return null
-                if (HostPolicy.isBlocked(host)) {
-                    Log.d(TAG, "Заблокирован сторонний ресурс: $host")
-                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                val url = request?.url ?: return null
+                val host = url.host ?: return null
+                if (request?.isForMainFrame == true) return null // саму страницу не режем никогда
+                // Чужие адреса (YouTube, счётчики) и тяжёлое (картинки, шрифты, видео): страницам портала это не нужно
+                if (HostPolicy.shouldBlock(host, url.path)) {
+                    return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
                 return null
+            }
+
+            // Сертификат портала не подошёл: никогда не продолжаем (handler.proceed() здесь не вызывается нигде).
+            // Если сломалась сама страница портала, обновление закрываем с понятным статусом, а не оставляем на проценте.
+            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                handler?.cancel()
+                val host = try { Uri.parse(error?.url.orEmpty()).host } catch (e: Exception) { null }
+                Log.w(TAG, "SSL-ошибка (${error?.primaryError}) для $host: соединение отклонено")
+                if (HostPolicy.isPortalHost(host) && progressState != null) {
+                    failRefresh("Не удалось установить защищённое соединение с порталом. Проверь сеть и дату на телефоне")
+                }
             }
 
             // Нет сети или портал недоступен: без этого полоска зависла бы на «Загрузка…» навсегда.
@@ -485,15 +535,13 @@ class MainActivity : AppCompatActivity(), AppHost {
                 // В Kotlin константы Java-родителя доступны только через имя класса: WebViewClient.ERROR_*
                 val connectionErrors = listOf(
                     WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT,
-                    WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_IO
+                    WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_IO, WebViewClient.ERROR_FAILED_SSL_HANDSHAKE
                 )
                 val code = error?.errorCode
                 if (request?.isForMainFrame == true && code != null && code in connectionErrors) {
                     val last = cache.lastSuccessAt
                     val suffix = if (last > 0) ". Показаны данные от ${formatTime(last)}" else ""
-                    progressState = null
-                    statusState = "Не удалось открыть портал. Проверь интернет$suffix"
-                    publishState()
+                    failRefresh("Не удалось открыть портал. Проверь интернет$suffix")
                 }
             }
 
@@ -503,13 +551,15 @@ class MainActivity : AppCompatActivity(), AppHost {
 
                 if (url?.contains("agenda.sime.md") == true) {
                     advanceProgress(RefreshStage.PAGE_LOADED)
+                    // Логин и пароль сюда НЕ попадают: когда на странице найдётся форма входа, скрипт попросит их у приложения
+                    // (onLoginFormFound), и они уйдут одним вызовом прямо в форму.
                     // JSONObject.quote() безопасно экранирует кавычки и спецсимволы
-                    val userJs = JSONObject.quote(usernameIntent)
-                    val passJs = JSONObject.quote(passwordIntent)
                     // какую кнопку нажимать на стартовой странице: "Părinte" или "Elev"
                     val roleJs = JSONObject.quote(accountTypeValue.portalAlt)
                     // какого ребёнка открыть (id из меню портала); пусто = тот, кого портал откроет сам
                     val childJs = JSONObject.quote(childStore.targetId())
+                    // сколько прошлых месяцев листать (0: только текущий, см. RefreshHistory)
+                    val stepsJs = refreshSteps
 
                     val jsAutomationCode = """
                         (function() {
@@ -557,7 +607,9 @@ class MainActivity : AppCompatActivity(), AppHost {
                                     var m = begin.match(/(\d{2})\.(\d{2})\.(\d{4})/);
                                     var stopKey = m ? (m[3] + '-' + m[2]) : null;
                                     var steps = 0;
-                                    var MAX_STEPS = 4;
+                                    var pagingTicks = 0;
+                                    var MAX_STEPS = $stepsJs;
+                                    prog('PAGING_BACK', 0);
                                     function monthKey() {
                                         var c = document.querySelector('.fc-daygrid-day:not(.fc-day-other)');
                                         var d = c ? c.getAttribute('data-date') : '';
@@ -572,6 +624,7 @@ class MainActivity : AppCompatActivity(), AppHost {
                                         var waited = 0, stable = 0, last = -1;
                                         var t = setInterval(function() {
                                             waited++;
+                                            prog('PAGING_BACK', ++pagingTicks); // полоска идёт, пока листаем, и сторож видит, что страница жива
                                             var k = monthKey();
                                             var n = document.querySelectorAll('.lesson-card').length;
                                             if (k !== key) { stable = (n === last) ? stable + 1 : 0; last = n; }
@@ -703,10 +756,14 @@ class MainActivity : AppCompatActivity(), AppHost {
                                     if (userField.value === '' && !window._loginSubmitted) {
                                         window._loginSubmitted = true;
                                         prog('LOGGING_IN', 0);
-                                        console.log("Форма логина найдена, заполняем...");
-                                        userField.value = $userJs;
+                                        console.log("Форма логина найдена, просим данные у приложения...");
+                                        // Функция одноразовая: приложение вызывает её сразу с логином и паролем, после вызова
+                                        // она стирается, так что данные не остаются ни в тексте скрипта, ни на странице.
+                                        window._wygFillLogin = function(u, p) {
+                                        window._wygFillLogin = null;
+                                        userField.value = u;
                                         userField.dispatchEvent(new Event('input', { bubbles: true }));
-                                        passField.value = $passJs;
+                                        passField.value = p;
                                         passField.dispatchEvent(new Event('input', { bubbles: true }));
 
                                         setTimeout(function() {
@@ -735,6 +792,8 @@ class MainActivity : AppCompatActivity(), AppHost {
                                                 });
                                             }
                                         }, 500);
+                                        };
+                                        try { window.AndroidBridge.onLoginFormFound(); } catch (e) { console.log("onLoginFormFound error " + e); }
                                     } else {
                                         prog('SUBMITTED', (window._submitWait = (window._submitWait || 0) + 1));
                                     }
@@ -749,6 +808,15 @@ class MainActivity : AppCompatActivity(), AppHost {
                                         prog('CHOOSING_ROLE', 0);
                                     } else {
                                         prog('PAGE_LOADED', attempts);
+                                        // Ни формы входа, ни кнопок входа, ни таблицы: возможно, портал показал «сеанс завершён».
+                                        // Один раз присылаем начало текста страницы, решает приложение (SessionExpiry).
+                                        window._noFormTicks = (window._noFormTicks || 0) + 1;
+                                        if (window._noFormTicks === 4 && !window._noFormReported) {
+                                            window._noFormReported = true;
+                                            try {
+                                                window.AndroidBridge.onNoLoginForm((document.body ? document.body.innerText : '').substring(0, 600));
+                                            } catch (e) {}
+                                        }
                                     }
                                 } else {
                                     prog('CHOOSING_ROLE', (window._roleWait = (window._roleWait || 0) + 1));
@@ -775,6 +843,7 @@ class MainActivity : AppCompatActivity(), AppHost {
         try { repo.clearAll() } catch (e: Exception) { Log.e(TAG, "Не удалось стереть историю: ${e.message}") }
         GoalStore(this).clearAll()                          // цели по предметам
         ThesisStore(this).clearAll()                        // введённые оценки за тезу
+        HomeworkDoneStore(this).clearAll()                  // отметки «Сделано» у домашних заданий
         detailsStore.clear()                                // сохранённые «Detalii lecție»
         GradeNotifier.cancelAll(this)                       // показанные уведомления об оценках
         extrasStore.clear()                                 // уроки, ДЗ, учителя и пропуски
@@ -797,6 +866,7 @@ class MainActivity : AppCompatActivity(), AppHost {
                 GradesRepository(this, key).clearAll()
                 GoalStore(this, key).clearAll()
                 ThesisStore(this, key).clearAll()
+                HomeworkDoneStore(this, key).clearAll()
                 LessonDetailsStore(this, key).clear()
             } catch (e: Exception) {
                 Log.e(TAG, "Не удалось стереть данные ребёнка '$key': ${e.message}")
@@ -900,21 +970,120 @@ class MainActivity : AppCompatActivity(), AppHost {
         }
     }
 
-    private fun startRefresh() {
-        cache.lastAttemptAt = System.currentTimeMillis() // фиксируем ПОПЫТКУ до запроса
+    private fun startRefresh(forceFull: Boolean = false) {
+        val now = System.currentTimeMillis()
+        cache.lastAttemptAt = now // фиксируем ПОПЫТКУ до запроса
         progressHiddenState = false // новое обновление снова показывает панель
+        sessionResets = 0
+        // Прошлые месяцы уже лежат на телефоне: обычное обновление берёт только текущий (см. RefreshHistory)
+        refreshSteps = RefreshHistory.stepsFor(
+            extrasState.lessons, DiaryLogic.todayIso(), extrasStore.historyFullAt(), now, forceFull
+        )
         progressState = RefreshProgress.advance(null, RefreshStage.OPENING)
         statusState = loadingStatus(progressState!!)
         publishState()
-        Log.d(TAG, "Переход на стартовую страницу")
-        webView.loadUrl("https://agenda.sime.md/")
+
+        // После сна или фона WebView мог оставить зависший запрос и замершие таймеры: сбрасываем и будим его
+        webView.stopLoading()
+        webView.onResume()
+        webView.resumeTimers()
+        startWatchdog()
+
+        Log.d(TAG, "Переход на стартовую страницу, прошлых месяцев листать: $refreshSteps")
+        webView.loadUrl(PORTAL_ROOT)
     }
 
+    // ---- сторож: обновление не должно висеть на одном проценте ----
 
-    private fun loadingStatus(p: RefreshProgress): String = "Загрузка… ${p.percent}%"
+    private fun startWatchdog() {
+        refreshStartedAt = SystemClock.elapsedRealtime()
+        lastSignalAt = refreshStartedAt
+        watchdogHandler.removeCallbacks(watchdogTick)
+        watchdogHandler.postDelayed(watchdogTick, RefreshWatchdog.CHECK_INTERVAL_MS)
+    }
+
+    private fun checkWatchdog() {
+        if (progressState == null) {
+            watchdogHandler.removeCallbacks(watchdogTick)
+            return
+        }
+        val verdict = RefreshWatchdog.verdict(refreshStartedAt, lastSignalAt, SystemClock.elapsedRealtime())
+        if (verdict == WatchdogVerdict.OK) return
+        val last = cache.lastSuccessAt
+        Log.w(TAG, "Обновление зависло: $verdict")
+        // retryNow: после зависания можно сразу нажать «Обновить», а при следующем выходе на экран оно повторится само
+        failRefresh(RefreshWatchdog.message(verdict, if (last > 0) formatTime(last) else null), retryNow = true)
+    }
+
+    /**
+     * Закончить обновление ошибкой: убрать полоску, показать статус и остановить страницу (about:blank гасит скрипт
+     * автомата, чтобы он не отозвался позже и не затёр статус).
+     */
+    private fun failRefresh(message: String, retryNow: Boolean = false) {
+        watchdogHandler.removeCallbacks(watchdogTick)
+        try {
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+        } catch (e: Exception) {
+            Log.e(TAG, "Не удалось остановить страницу: ${e.message}")
+        }
+        progressState = null
+        statusState = message
+        if (retryNow) cache.lastAttemptAt = 0L
+        publishState()
+    }
+
+    /** Форма входа найдена: отдаём ей логин и пароль, прочитанные из CredentialStore прямо сейчас. */
+    private fun fillLoginForm() {
+        if (progressState == null) return
+        val host = try { Uri.parse(webView.url.orEmpty()).host } catch (e: Exception) { null }
+        if (!HostPolicy.isPortalHost(host)) {
+            Log.w(TAG, "Форма входа не на странице портала ($host): данные не отдаём")
+            return
+        }
+        val creds = store.load()
+        if (creds == null) {
+            failRefresh("Логин и пароль не найдены. Войди заново в разделе «Аккаунт»")
+            return
+        }
+        webView.evaluateJavascript(
+            "if (window._wygFillLogin) { window._wygFillLogin(${JSONObject.quote(creds.first)}, ${JSONObject.quote(creds.second)}); }",
+            null
+        )
+    }
+
+    /** Портал показал страницу без формы входа и таблицы: если там «сеанс завершён», стираем куки и открываем вход заново. */
+    private fun handleNoLoginForm(sample: String) {
+        if (progressState == null) return
+        if (!SessionExpiry.looksExpired(sample)) {
+            // Не «сеанс завершён» по нашим словам. Начало текста пишем в лог: если портал говорит иначе, видно, какие слова добавить
+            Log.d(TAG, "Страница без формы входа и таблицы, начало текста: ${sample.replace(Regex("\\s+"), " ").take(120)}")
+            return
+        }
+        if (!SessionExpiry.shouldReset(sample, sessionResets)) {
+            failRefresh("Сеанс портала не восстановился. Нажми «Обновить» ещё раз", retryNow = true)
+            return
+        }
+        sessionResets++
+        Log.w(TAG, "Сеанс портала истёк: стираем куки и открываем вход заново")
+        progressState = RefreshProgress.advance(null, RefreshStage.OPENING)
+        statusState = loadingStatus(progressState!!)
+        lastSignalAt = SystemClock.elapsedRealtime()
+        publishState()
+        CookieManager.getInstance().removeAllCookies {
+            runOnUiThread {
+                CookieManager.getInstance().flush()
+                if (progressState != null) webView.loadUrl(PORTAL_ROOT)
+            }
+        }
+    }
+
+    // Человеку показываем только процент: названия этапов («открываю портал» и т.п.) убраны
+    private fun loadingStatus(p: RefreshProgress): String = "${p.percent}%"
 
     private fun advanceProgress(stage: RefreshStage, sub: Int = 0) {
         val current = progressState ?: return
+        lastSignalAt = SystemClock.elapsedRealtime() // любой сигнал страницы: она жива
         val next = RefreshProgress.advance(current, stage, sub)
         progressState = next
         statusState = loadingStatus(next)
@@ -924,6 +1093,7 @@ class MainActivity : AppCompatActivity(), AppHost {
     private fun formatTime(millis: Long): String =
         SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(millis))
 
+    @Keep // JavaScript страницы портала вызывает методы по имени: R8 не должен их ни убрать, ни переименовать
     inner class WebAppInterface {
 
         @JavascriptInterface
@@ -943,14 +1113,27 @@ class MainActivity : AppCompatActivity(), AppHost {
             runOnUiThread { detailsCallbacks.remove(token)?.invoke(null, null) }
         }
 
+        /**
+         * На странице найдена форма входа: именно сейчас, и только на странице портала, достаём логин и пароль из
+         * CredentialStore и отдаём их форме одним вызовом. Раньше пароль лежал в поле Activity и попадал в каждый запуск скрипта.
+         */
+        @JavascriptInterface
+        fun onLoginFormFound() {
+            runOnUiThread { fillLoginForm() }
+        }
+
+        /** Страница не показала ни формы входа, ни кнопок, ни таблицы; sample = начало её текста (решает SessionExpiry). */
+        @JavascriptInterface
+        fun onNoLoginForm(sample: String) {
+            runOnUiThread { handleNoLoginForm(sample) }
+        }
+
         @JavascriptInterface
         fun onTimeout() {
             val last = cache.lastSuccessAt
             val suffix = if (last > 0) ". Показаны данные от ${formatTime(last)}" else ""
             runOnUiThread {
-                progressState = null
-                statusState = "Не удалось войти (${accountTypeValue.label.lowercase()}). Проверь логин, пароль и тип входа. Сменить их можно в разделе «Аккаунт»$suffix"
-                publishState()
+                failRefresh("Не удалось войти (${accountTypeValue.label.lowercase()}). Проверь логин, пароль и тип входа. Сменить их можно в разделе «Аккаунт»$suffix")
             }
         }
 
@@ -1102,6 +1285,7 @@ class MainActivity : AppCompatActivity(), AppHost {
         val merged = PortalMerge.merge(previous, parsed, System.currentTimeMillis())
         pendingAbsenceChange = GradeAlertPlanner.absenceChange(previous.absences, merged.absences)
         extrasStore.save(merged)
+        if (refreshSteps >= RefreshHistory.FULL_STEPS) extrasStore.markHistoryFull(System.currentTimeMillis())
         Log.d(
             TAG,
             "Страница: уроков ${parsed.lessons.size}, ДЗ ${parsed.homework.size}, " +
@@ -1140,3 +1324,5 @@ function monthKey() {
     return d ? d.substring(0, 7) : '';
 }
 """
+
+private const val PORTAL_ROOT = "https://agenda.sime.md/"

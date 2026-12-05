@@ -79,12 +79,12 @@ class PortalScreensTest {
             listOf(
                 HwRow.Section("Скоро"),
                 HwRow.DateHeader("Понедельник, 02.11.2026"),
-                HwRow.Item("Matematică", "стр. 61"),
+                HwRow.Item("Matematică", "стр. 61", "2026-11-02"),
                 HwRow.Section("Последние 14 дней"),
                 HwRow.DateHeader("Пятница, 23.10.2026"),
-                HwRow.Item("Matematică", "стр. 54"),
+                HwRow.Item("Matematică", "стр. 54", "2026-10-23"),
                 HwRow.DateHeader("Среда, 21.10.2026"),
-                HwRow.Item("Chimie", "§5")
+                HwRow.Item("Chimie", "§5", "2026-10-21")
             ),
             rows
         )
@@ -108,7 +108,7 @@ class PortalScreensTest {
 
         val rows = HomeworkLogic.rows(extras, "2026-10-05")
 
-        assertTrue(rows.any { it == HwRow.Item("Matematică", "Решение с.61 №1- №5") }) // из списка «Sarcini»
+        assertTrue(rows.any { it is HwRow.Item && it.subject == "Matematică" && it.text == "Решение с.61 №1- №5" }) // из списка «Sarcini»
         assertTrue(rows.filterIsInstance<HwRow.Item>().size > 5)                          // и из календаря
     }
 

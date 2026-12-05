@@ -23,6 +23,9 @@ interface AppHost {
 
     fun requestRefresh()
 
+    /** Полное обновление: заново листает все месяцы семестра (обычное берёт только текущий, если прошлые уже сохранены). */
+    fun requestFullRefresh()
+
     val extras: PortalExtras
 
     fun recentGrades(): List<FeedItem>

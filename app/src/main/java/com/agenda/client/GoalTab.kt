@@ -41,8 +41,6 @@ class GoalTab(root: View, private val store: GoalStore, private val thesisStore:
     private val actvSubject = root.findViewById<MaterialAutoCompleteTextView>(R.id.actvGoalSubject)
     private val etTarget = root.findViewById<TextInputEditText>(R.id.etGoalTarget)
     private val chips = root.findViewById<ChipGroup>(R.id.chipsGoalTarget)
-    private val tilThesis = root.findViewById<TextInputLayout>(R.id.tilGoalThesis)
-    private val etThesis = root.findViewById<TextInputEditText>(R.id.etGoalThesis)
     private val tvHint = root.findViewById<TextView>(R.id.tvGoalHint)
     private val card = root.findViewById<MaterialCardView>(R.id.cardGoal)
     private val tvVerdict = root.findViewById<TextView>(R.id.tvGoalVerdict)
@@ -53,10 +51,14 @@ class GoalTab(root: View, private val store: GoalStore, private val thesisStore:
     // «А что если»
     private val cardWhatIf = root.findViewById<MaterialCardView>(R.id.cardWhatIf)
     private val chipsWhatIf = root.findViewById<ChipGroup>(R.id.chipsWhatIf)
+    private val whatIfThesisBlock = root.findViewById<LinearLayout>(R.id.whatIfThesisBlock)
+    private val chipsWhatIfThesis = root.findViewById<ChipGroup>(R.id.chipsWhatIfThesis)
     private val tvWhatIfAdded = root.findViewById<TextView>(R.id.tvWhatIfAdded)
     private val tvWhatIfResult = root.findViewById<TextView>(R.id.tvWhatIfResult)
     private val btnWhatIfReset = root.findViewById<Button>(R.id.btnWhatIfReset)
     private val whatIfGrades = mutableListOf<Int>() // гипотетические оценки, живут только на экране
+    private var chosenThesis: Int? = null // выбранная оценка за тезу (null: без тезы); запоминается, цель выше считается с ней же
+    private val thesisChipIds = LinkedHashMap<Int?, Int>() // значение тезы -> id чипа
 
     private var semester = ""
     private var semesterItems: List<SubjectGrades> = emptyList()
@@ -72,7 +74,7 @@ class GoalTab(root: View, private val store: GoalStore, private val thesisStore:
     // true, пока поле цели или переключатель меняем мы сами: это не «действие пользователя»
     private var updatingTarget = false
     private var syncingToggle = false
-    private var updatingThesis = false
+    private var syncingThesisChips = false
 
     init {
         actvSubject.setOnItemClickListener { _, _, position, _ ->
@@ -92,7 +94,21 @@ class GoalTab(root: View, private val store: GoalStore, private val thesisStore:
         }
 
         etTarget.doAfterTextChanged { if (!updatingTarget) onTargetEdited() }
-        etThesis.doAfterTextChanged { if (!updatingThesis) onThesisEdited() }
+
+        // Выбор оценки за тезу: «Без тезы», 1..10. Один выбранный вариант, всегда
+        val inflater = LayoutInflater.from(context)
+        for (value in listOf<Int?>(null) + (ThesisMath.MIN_THESIS..ThesisMath.MAX_THESIS)) {
+            val chip = inflater.inflate(R.layout.item_thesis_chip, chipsWhatIfThesis, false) as Chip
+            chip.id = View.generateViewId()
+            chip.text = value?.toString() ?: "Без тезы"
+            chipsWhatIfThesis.addView(chip)
+            thesisChipIds[value] = chip.id
+        }
+        chipsWhatIfThesis.setOnCheckedStateChangeListener { _, checkedIds ->
+            if (syncingThesisChips) return@setOnCheckedStateChangeListener
+            val id = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            onThesisChosen(thesisChipIds.entries.firstOrNull { it.value == id }?.key)
+        }
 
         for (i in 0 until chipsWhatIf.childCount) {
             val chip = chipsWhatIf.getChildAt(i) as Chip
@@ -162,7 +178,10 @@ class GoalTab(root: View, private val store: GoalStore, private val thesisStore:
         renderWhatIf()
     }
 
-    /** «А что если»: карточка только для одного предмета; считает и показывает, ничего не сохраняет. */
+    /**
+     * «А что, если»: карточка только для одного предмета. Гипотетические оценки и оценка за тезу считаются одним
+     * сценарием. Оценки нигде не сохраняются; выбор тезы запоминается, чтобы цель выше считалась с ней же.
+     */
     private fun renderWhatIf() {
         val subject = selected
         if (scope != Scope.SUBJECT || subject == null) {
@@ -171,13 +190,13 @@ class GoalTab(root: View, private val store: GoalStore, private val thesisStore:
         }
         cardWhatIf.visibility = View.VISIBLE
 
-        val added = WhatIf.addedText(whatIfGrades)
-        tvWhatIfAdded.text = added
-        tvWhatIfAdded.visibility = if (added.isEmpty()) View.GONE else View.VISIBLE
+        // Оценки и теза: один сценарий («если получить 10 и по тезе 9»); теза показывается и без новых оценок
+        val thesis = currentThesis()
+        val scenario = WhatIf.scenarioText(whatIfGrades, thesis)
+        tvWhatIfAdded.text = scenario
+        tvWhatIfAdded.visibility = if (scenario.isEmpty()) View.GONE else View.VISIBLE
         btnWhatIfReset.visibility = if (whatIfGrades.isEmpty()) View.GONE else View.VISIBLE
 
-        // С тезой «что если» показывает и итог, даже когда новых оценок не выбрано: видно, что теза сделает с итогом
-        val thesis = currentThesis()
         val lines = if (whatIfGrades.isEmpty() && thesis == null) null else {
             WhatIf.compute(subjects, subject.name, whatIfGrades, thesis, savedTheses())
         }
@@ -200,30 +219,29 @@ class GoalTab(root: View, private val store: GoalStore, private val thesisStore:
 
     // ----- теза -----
 
-    /** Оценка за тезу вводится для одного предмета в семестре: за год и для общего среднего её нет. */
+    /** Оценка за тезу есть у одного предмета в семестре: за год и для общего среднего её нет. */
     private fun thesisActive() = scope == Scope.SUBJECT && period == Period.SEMESTER && selected != null
 
-    private fun currentThesis(): Int? = if (thesisActive()) ThesisMath.parse(etThesis.text) else null
+    private fun currentThesis(): Int? = if (thesisActive()) chosenThesis else null
 
-    /** Сохранённые тезы предметов семестра: нужны «Что если», чтобы общий средний считался по итогам. */
+    /** Сохранённые тезы предметов семестра: «Что если» берёт их у ДРУГИХ предметов для общего среднего. */
     private fun savedTheses(): Map<String, Int> =
         if (period == Period.SEMESTER) thesisStore.forSemester(semester, subjects.map { it.name }) else emptyMap()
 
+    /** Подставляет в выбор сохранённую тезу выбранного предмета (или «Без тезы») и показывает выбор, когда он уместен. */
     private fun loadThesis() {
-        tilThesis.visibility = if (thesisActive()) View.VISIBLE else View.GONE
-        updatingThesis = true
-        val saved = selected?.takeIf { thesisActive() }?.let { thesisStore.get(semester, it.name) }
-        etThesis.setText(saved?.toString() ?: "")
-        updatingThesis = false
+        whatIfThesisBlock.visibility = if (thesisActive()) View.VISIBLE else View.GONE
+        chosenThesis = selected?.takeIf { thesisActive() }?.let { thesisStore.get(semester, it.name) }
+        syncingThesisChips = true
+        thesisChipIds[chosenThesis]?.let { chipsWhatIfThesis.check(it) }
+        syncingThesisChips = false
     }
 
-    private fun onThesisEdited() {
+    private fun onThesisChosen(value: Int?) {
         val subject = selected
-        if (subject != null && thesisActive()) {
-            // Пусто или мусор = тезы нет (иначе после перезапуска в поле вернулось бы старое значение)
-            val thesis = ThesisMath.parse(etThesis.text)
-            if (thesis != null) thesisStore.set(semester, subject.name, thesis) else thesisStore.clear(semester, subject.name)
-        }
+        if (subject == null || !thesisActive()) return
+        chosenThesis = value
+        if (value != null) thesisStore.set(semester, subject.name, value) else thesisStore.clear(semester, subject.name)
         showCurrent()
         render()
         renderWhatIf()

@@ -57,12 +57,16 @@ object DiaryLogic {
 sealed class HwRow {
     data class Section(val title: String) : HwRow()
     data class DateHeader(val title: String) : HwRow()
-    data class Item(val subject: String, val text: String) : HwRow()
+    /** date: день урока («2026-11-02»), по нему и тексту узнаём задание для отметки «Сделано». */
+    data class Item(val subject: String, val text: String, val date: String = "") : HwRow()
 }
 
 object HomeworkLogic {
 
     const val PAST_DAYS = 14
+
+    /** Название блока ближайших заданий (сегодня и позже); по нему считается, сколько ещё осталось сделать. */
+    const val SECTION_SOON = "Скоро"
 
     /**
      * Задания из календаря и из списка «Sarcini de învățare», без повторов (у двух уроков одного предмета в один день
@@ -84,10 +88,10 @@ object HomeworkLogic {
             rows.add(HwRow.Section(title))
             for ((date, items) in days) {
                 rows.add(HwRow.DateHeader(DiaryLogic.dayTitle(date)))
-                items.sortedBy { it.second }.forEach { rows.add(HwRow.Item(it.second, it.third)) }
+                items.sortedBy { it.second }.forEach { rows.add(HwRow.Item(it.second, it.third, date)) }
             }
         }
-        block("Скоро", upcoming)
+        block(SECTION_SOON, upcoming)
         block("Последние $pastDays дней", past)
         return rows
     }

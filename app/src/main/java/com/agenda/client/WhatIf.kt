@@ -22,9 +22,12 @@ data class WhatIfLine(val label: String, val before: Double, val after: Double) 
 }
 
 /**
- * «А что если»: как изменятся средний предмета и общий средний, если получить такие оценки (чистый Kotlin).
- * Общий = среднее из средних по предметам, как в «Обзоре» и в целях; если у предметов введена теза, то из итогов
- * с тезой. Тезу можно подставить и до выставления: так видно, что она сделает с итогом. В данные ничего не записывается.
+ * «А что если»: как изменятся итог по предмету и общий средний, если получить такие текущие оценки и такую оценку
+ * за тезу (чистый Kotlin). Оценки и теза считаются ВМЕСТЕ одним сценарием: «если получу 10 и 9 за тезу».
+ *
+ * «Сейчас» это то, что есть до сценария: текущие оценки выбранного предмета БЕЗ его тезы (её ещё нет, мы её
+ * моделируем). У остальных предметов в «сейчас» и в «потом» одинаково учитываются их тезы, если они введены.
+ * Общий = среднее из итогов по предметам, как в «Обзоре» и в целях. В данные ничего не записывается.
  */
 object WhatIf {
 
@@ -32,12 +35,16 @@ object WhatIf {
     const val MAX_ADDED = 12
 
     /**
-     * @param thesis оценка за тезу выбранного предмета (выставленная или предполагаемая) или null
-     * @param theses оценки за тезу других предметов по названию: общий средний считается по итогам с тезой
-     * subject не нашли среди предметов: null.
+     * @param added гипотетические текущие оценки выбранного предмета (может быть пусто)
+     * @param thesis гипотетическая оценка за тезу выбранного предмета; null: «без тезы»
+     * @param theses тезы ДРУГИХ предметов по названию (запись самого предмета игнорируется: его тезу задаёт thesis)
+     * @return строки «до → после» или null, если предмета нет среди предметов с оценками
      *
-     * Строки: средний предмета; если есть теза, итог предмета с тезой; общий средний (среднее из итогов
-     * по предметам, у предметов с тезой с её учётом).
+     * Строки:
+     *  - без тезы: «Предмет» (средний);
+     *  - с тезой: «Итог с тезой N» (было: средний, стало: итог сценария) и, если ещё и добавлены оценки,
+     *    «Средний без тезы», чтобы было видно вклад самих оценок отдельно от тезы;
+     *  - «Общий средний» (если у какого-то предмета есть теза, то «Общий средний с тезами»).
      */
     fun compute(
         subjects: List<SubjectScores>,
@@ -48,32 +55,42 @@ object WhatIf {
     ): List<WhatIfLine>? {
         val data = subjects.filter { it.scores.isNotEmpty() }
         val target = data.firstOrNull { it.name == subject } ?: return null
-        val targetThesis = ThesisMath.normalize(thesis) ?: ThesisMath.normalize(theses[subject])
+        val th = ThesisMath.normalize(thesis)
 
-        fun thesisOf(s: SubjectScores): Int? = if (s === target) targetThesis else ThesisMath.normalize(theses[s.name])
-        fun value(s: SubjectScores, scores: List<Int>) = ThesisMath.finalGrade(scores.average(), thesisOf(s))
+        fun thesisOf(s: SubjectScores): Int? = ThesisMath.normalize(theses[s.name])
+        val others = data.filter { it !== target }
 
-        val subjectBefore = target.scores.average()
-        val subjectAfter = (target.scores + added).average()
-        val overallBefore = data.map { value(it, it.scores) }.average()
-        val overallAfter = data.map { if (it === target) value(it, it.scores + added) else value(it, it.scores) }.average()
+        val averageNow = target.scores.average()
+        val averageThen = (target.scores + added).average()
+        val finalThen = ThesisMath.finalGrade(averageThen, th)
 
-        val lines = mutableListOf(WhatIfLine("Предмет", subjectBefore, subjectAfter))
-        if (targetThesis != null) {
-            lines.add(
-                WhatIfLine(
-                    "Итог с тезой $targetThesis",
-                    ThesisMath.finalGrade(subjectBefore, targetThesis),
-                    ThesisMath.finalGrade(subjectAfter, targetThesis)
-                )
-            )
+        val othersValues = others.map { ThesisMath.finalGrade(it.scores.average(), thesisOf(it)) }
+        val overallBefore = (othersValues + averageNow).average()
+        val overallAfter = (othersValues + finalThen).average()
+
+        val lines = mutableListOf<WhatIfLine>()
+        if (th == null) {
+            lines.add(WhatIfLine("Предмет", averageNow, averageThen))
+        } else {
+            lines.add(WhatIfLine("Итог с тезой $th", averageNow, finalThen))
+            if (added.isNotEmpty()) lines.add(WhatIfLine("Средний без тезы", averageNow, averageThen))
         }
-        val anyThesis = targetThesis != null || data.any { thesisOf(it) != null }
+        val anyThesis = th != null || others.any { thesisOf(it) != null }
         lines.add(WhatIfLine(if (anyThesis) "Общий средний с тезами" else "Общий средний", overallBefore, overallAfter))
         return lines
     }
 
-    /** «Добавлено: 10, 9». */
+    /** «Если получить: 10, 9» (только оценки; пусто, если их нет). */
     fun addedText(added: List<Int>): String =
         if (added.isEmpty()) "" else "Если получить: " + added.joinToString(", ")
+
+    /**
+     * Фраза сценария над результатом: «Если получить: 10, 9», «Если по тезе 9»,
+     * «Если получить: 10, 9 и по тезе 9». Пусто, когда ни оценок, ни тезы нет.
+     */
+    fun scenarioText(added: List<Int>, thesis: Int?): String {
+        val th = ThesisMath.normalize(thesis) ?: return addedText(added)
+        return if (added.isEmpty()) "Если по тезе $th"
+        else "Если получить: ${added.joinToString(", ")} и по тезе $th"
+    }
 }
