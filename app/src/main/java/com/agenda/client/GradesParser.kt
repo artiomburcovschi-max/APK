@@ -31,11 +31,12 @@ object GradesParser {
                 // headers="LISTA_EVALUATION1" в 1-м семестре и, скорее всего,
                 // LISTA_EVALUATION2 во 2-м, поэтому сравниваем только начало ([headers^=...])
                 val scoresText = row.select("td[headers^=LISTA_EVALUATION]").first()?.text().orEmpty()
-                val scores = scoresText.split(",").mapNotNull { it.trim().toIntOrNull() }
+                // Числа идут в scores как раньше; слова-квалификативы (Foarte bine, Bine...) уезжают в textMarks
+                val (scores, textMarks) = TextMarks.splitCell(scoresText)
 
                 val media = row.select("td[headers^=MED_SEM]").first()?.text()?.trim().orEmpty()
 
-                result.add(SubjectGrades(subject, scores, semester, media))
+                result.add(SubjectGrades(subject, scores, semester, media, textMarks = textMarks))
             }
         }
         return result

@@ -37,6 +37,7 @@ class SnapshotCache(context: Context, profile: String = "") {
                     .put("semester", item.semester)
                     .put("media", item.media)
                     .put("dates", JSONArray(item.dates.map { it ?: "" })) // "" = дата неизвестна
+                    .put("textMarks", JSONArray(item.textMarks.map { it.code }))
             )
         }
         // одной записью: время и данные не рассинхронизируются
@@ -51,13 +52,16 @@ class SnapshotCache(context: Context, profile: String = "") {
                 val obj = array.getJSONObject(i)
                 val scoresJson = obj.getJSONArray("scores")
                 val datesJson = obj.optJSONArray("dates") // в старых кэшах поля нет
+                val marksJson = obj.optJSONArray("textMarks") // и этого поля в старых кэшах нет
                 SubjectGrades(
                     subject = obj.getString("subject"),
                     scores = (0 until scoresJson.length()).map { scoresJson.getInt(it) },
                     semester = obj.optString("semester", ""),
                     media = obj.optString("media", ""),
                     dates = if (datesJson == null) emptyList()
-                    else (0 until datesJson.length()).map { datesJson.optString(it, "").ifEmpty { null } }
+                    else (0 until datesJson.length()).map { datesJson.optString(it, "").ifEmpty { null } },
+                    textMarks = if (marksJson == null) emptyList()
+                    else (0 until marksJson.length()).mapNotNull { TextMark.fromCode(marksJson.optString(it, "")) }
                 )
             }
         } catch (e: Exception) {

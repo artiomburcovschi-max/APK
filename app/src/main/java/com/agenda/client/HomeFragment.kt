@@ -44,11 +44,15 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     private var host: AppHost? = null
     private var ui: Views? = null
+    private var renderedHwDate = "" // дата, по которой сейчас нарисована домашка
     private val handler = Handler(Looper.getMainLooper())
 
     private val ticker = object : Runnable {
         override fun run() {
             updateLive()
+            // Экран мог остаться открытым в 14:25 (или в полночь): актуальная дата сменилась, ДЗ перерисовываем
+            val h = host
+            if (h != null && ui != null && HomeworkLogic.relevantDate(h.extras.lessons) != renderedHwDate) renderHomework()
             // следующий тик на границе секунды: цифры меняются ровно
             handler.postDelayed(this, 1000L - System.currentTimeMillis() % 1000L + 15L)
         }
@@ -106,10 +110,11 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val h = host ?: return
         val views = ui ?: return
         val progress = h.progress
-        views.status.text = h.status
+        // Процент показывает панель с полоской; в строке статуса он появляется, только если панель скрыта
+        views.status.text = RefreshStatusText.line(h.status, progress?.percent, h.progressHidden)
         views.refresh.isEnabled = progress == null
 
-        // Панель видна, пока идёт обновление и человек её не скрыл (строка статуса с процентом остаётся всегда)
+        // Панель видна, пока идёт обновление и человек её не скрыл
         if (progress != null && !h.progressHidden) {
             views.progressPanel.visibility = View.VISIBLE
             views.progressPercent.text = "${progress.percent}%"
@@ -190,7 +195,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     private fun renderHomework() {
         val h = host ?: return
         val views = ui ?: return
-        val today = DiaryLogic.todayIso()
+        // После 14:25 (когда уроки кончились) актуальное ДЗ уже завтрашнее: одна функция с экраном «Домашка»
+        val today = HomeworkLogic.relevantDate(h.extras.lessons)
+        renderedHwDate = today
         val doneStore = HomeworkDoneStore(requireContext(), ChildStore(requireContext()).profileKey())
         val done = doneStore.load(today)
         // Несделанные идут первыми, выполненные после них (приглушены): видно, что ещё осталось

@@ -191,4 +191,74 @@ class PortalScreensTest {
         assertTrue(TeacherLookup.forSubject(map, "Неизвестный предмет").isEmpty())
         assertTrue(TeacherLookup.bySubject(null).isEmpty())
     }
+
+    // ---------- фильтр пропусков ----------
+
+    private fun absences() = AbsenceData(
+        entries = listOf(
+            AbsenceEntry("2026-10-05", 1, "Matematică", AbsenceStatus.UNMOTIVATED, 1),
+            AbsenceEntry("2026-10-05", 2, "Fizică", AbsenceStatus.MOTIVATED, 2),
+            AbsenceEntry("2026-10-06", 3, "Istorie", AbsenceStatus.MOTIVATED, 3),
+            AbsenceEntry("2026-10-07", 1, "Chimie", AbsenceStatus.UNKNOWN, 4)
+        ),
+        semester1 = SemesterAbsences(2, 1, 3), semester2 = null, bySubject = emptyList(), presencePercent = 90
+    )
+
+    @Test
+    fun allFilterShowsEveryAbsenceIncludingUnknownStatus() {
+        val screen = AbsenceScreens.build(absences(), AbsenceFilter.ALL)!!
+
+        assertEquals(3, screen.days.size)
+        assertEquals(4, screen.days.sumOf { it.entries.size })
+        assertNull(screen.filterNote)
+    }
+
+    @Test
+    fun unmotivatedFilterKeepsOnlyUnmotivatedAndRecountsTheDayTitle() {
+        val screen = AbsenceScreens.build(absences(), AbsenceFilter.UNMOTIVATED)!!
+
+        assertEquals(1, screen.days.size)
+        assertEquals(listOf("Matematică"), screen.days[0].entries.map { it.subject })
+        assertTrue(screen.days[0].title.endsWith("· 1 урок")) // раньше в этот день было 2 урока
+    }
+
+    @Test
+    fun motivatedFilterKeepsOnlyMotivated() {
+        val screen = AbsenceScreens.build(absences(), AbsenceFilter.MOTIVATED)!!
+
+        assertEquals(listOf("Fizică", "Istorie"), screen.days.flatMap { it.entries }.map { it.subject }.sorted())
+    }
+
+    @Test
+    fun filterDoesNotTouchTheSummary() {
+        val all = AbsenceScreens.build(absences(), AbsenceFilter.ALL)!!
+        val filtered = AbsenceScreens.build(absences(), AbsenceFilter.UNMOTIVATED)!!
+
+        assertEquals(all.totalLine, filtered.totalLine)
+        assertEquals(all.semesterLines, filtered.semesterLines)
+    }
+
+    @Test
+    fun anEmptyFilterResultExplainsItselfAndKeepsTheSwitchVisible() {
+        val data = absences().copy(entries = listOf(AbsenceEntry("2026-10-05", 2, "Fizică", AbsenceStatus.MOTIVATED, 1)))
+
+        val screen = AbsenceScreens.build(data, AbsenceFilter.UNMOTIVATED)!!
+
+        assertTrue(screen.days.isEmpty())
+        assertTrue(screen.hasEntries) // переключатель остаётся: иначе не вернуться на «Все»
+        assertTrue(screen.filterNote != null)
+    }
+
+    @Test
+    fun noDetailedListMeansNoSwitchAndNoFilterNote() {
+        val screen = AbsenceScreens.build(absences().copy(entries = emptyList()), AbsenceFilter.UNMOTIVATED)!!
+
+        assertTrue(!screen.hasEntries)
+        assertNull(screen.filterNote)
+    }
+
+    @Test
+    fun theDefaultFilterIsAll() {
+        assertEquals(AbsenceScreens.build(absences(), AbsenceFilter.ALL), AbsenceScreens.build(absences()))
+    }
 }

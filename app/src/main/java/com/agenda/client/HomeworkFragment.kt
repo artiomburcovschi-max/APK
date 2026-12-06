@@ -26,7 +26,7 @@ class HomeworkFragment : Fragment(R.layout.fragment_homework) {
 
         fun render() {
             container.removeAllViews()
-            val today = DiaryLogic.todayIso()
+            val today = HomeworkLogic.relevantDate(h.extras.lessons) // после 14:25 актуальное ДЗ уже завтрашнее
             val rows = HomeworkLogic.rows(h.extras, today)
             tvEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
 

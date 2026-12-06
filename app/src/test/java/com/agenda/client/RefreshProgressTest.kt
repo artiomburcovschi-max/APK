@@ -123,5 +123,27 @@ class RefreshProgressTest {
         assertEquals(100, ProgressAnimation.clamp(130))
         assertEquals(0L, ProgressAnimation.durationMs(150, 200))
     }
-}
 
+    // ---------- строка статуса без двойного процента ----------
+
+    @Test
+    fun statusNeverRepeatsThePercentWhileThePanelIsVisible() {
+        assertEquals(RefreshStatusText.LOADING, RefreshStatusText.line(RefreshStatusText.LOADING, 76, panelHidden = false))
+    }
+
+    @Test
+    fun statusCarriesThePercentOnlyWhenThePanelIsHidden() {
+        assertEquals("Обновление… 76%", RefreshStatusText.line(RefreshStatusText.LOADING, 76, panelHidden = true))
+    }
+
+    @Test
+    fun statusIsUntouchedWhenNothingIsLoading() {
+        assertEquals("Данные от 05.12 10:00", RefreshStatusText.line("Данные от 05.12 10:00", null, panelHidden = true))
+        assertEquals("Данные от 05.12 10:00", RefreshStatusText.line("Данные от 05.12 10:00", null, panelHidden = false))
+    }
+
+    @Test
+    fun theLoadingTextHasNoDigitsSoThePanelIsTheOnlyPercent() {
+        assertTrue(RefreshStatusText.LOADING.none { it.isDigit() || it == '%' })
+    }
+}

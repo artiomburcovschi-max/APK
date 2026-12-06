@@ -14,6 +14,17 @@ object GradeColors {
         else -> R.color.grade_bad             // красный
     }
 
+    /** Цвет бейджа текстовой оценки: от зелёного (Foarte bine) до красного (Insuficient). */
+    fun forTextMark(context: Context, mark: TextMark): Int = ContextCompat.getColor(
+        context,
+        when (mark) {
+            TextMark.FOARTE_BINE -> R.color.grade_excellent
+            TextMark.BINE -> R.color.grade_good
+            TextMark.SUFICIENT -> R.color.grade_mid
+            TextMark.INSUFICIENT -> R.color.grade_bad
+        }
+    )
+
     /** Цвет стрелки тренда: рост зелёный, падение красный. */
     fun forTrend(context: Context, direction: TrendDirection): Int = ContextCompat.getColor(
         context,

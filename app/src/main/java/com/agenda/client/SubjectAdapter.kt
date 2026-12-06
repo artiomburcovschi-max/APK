@@ -10,6 +10,7 @@ import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
@@ -19,6 +20,9 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
 
     /** Учителя по предметам (ключ: нормализованное название, см. TeacherLookup). Задаётся экраном до submit(). */
     var teachers: Map<String, List<String>> = emptyMap()
+
+    /** Учитывать ли текстовые оценки в среднем (настройка). Задаётся экраном до submit(). */
+    var includeTextMarks: Boolean = false
 
     private val items = mutableListOf<SubjectGrades>()
     private val expanded = mutableSetOf<String>() // какие карточки раскрыты (по ключу семестр|предмет)
@@ -34,6 +38,7 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
         val tvAverage: TextView = view.findViewById(R.id.tvAverage)
         val tvScores: TextView = view.findViewById(R.id.tvScores)
         val tvDetails: TextView = view.findViewById(R.id.tvDetails)
+        val llTextMarks: LinearLayout = view.findViewById(R.id.llTextMarks)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -51,8 +56,13 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
         // подпись под названием: семестр · среднее · официальная оценка · дата последней оценки
         val parts = mutableListOf<String>()
         if (item.semester.isNotEmpty()) parts.add(item.semester)
-        if (item.scores.isNotEmpty()) {
-            parts.add(if (descriptor) "дескрипторы, не входят в средний" else String.format(Locale.US, "среднее: %.2f", item.scores.average()))
+        val counted = TextMarks.effectiveScores(item, includeTextMarks) // числа, а слова только если включена настройка
+        if (descriptor && item.scores.isNotEmpty()) {
+            parts.add("дескрипторы, не входят в средний")
+        } else if (counted.isNotEmpty()) {
+            parts.add(String.format(Locale.US, "среднее: %.2f", counted.average()))
+        } else if (item.textMarks.isNotEmpty()) {
+            parts.add("текстовые оценки, не входят в средний")
         } else {
             parts.add("нет оценок")
         }
@@ -75,9 +85,17 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
         }
         holder.tvAverage.text = subtitle
 
+        bindTextMarks(holder, item.textMarks)
+        holder.tvScores.visibility = View.VISIBLE // карточки переиспользуются: прошлый предмет мог её скрыть
+
         if (item.scores.isEmpty()) {
-            holder.tvScores.text = "—"
-            holder.tvScores.setTextColor(ContextCompat.getColor(holder.itemView.context, R.color.wyg_text_hint))
+            // Только текстовые оценки: числа справа не нужны, бейджи уже под названием. Совсем пусто: прочерк.
+            if (item.textMarks.isEmpty()) {
+                holder.tvScores.text = "—"
+                holder.tvScores.setTextColor(ContextCompat.getColor(holder.itemView.context, R.color.wyg_text_hint))
+            } else {
+                holder.tvScores.visibility = View.GONE
+            }
             holder.tvDetails.visibility = View.GONE
             holder.itemView.setOnClickListener(null)
             return
@@ -122,6 +140,37 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
         }
     }
 
+    /** Текстовые оценки цветными «таблетками» по три в ряд: слова длинные, в одну строку они не помещаются. */
+    private fun bindTextMarks(holder: VH, marks: List<TextMark>) {
+        val box = holder.llTextMarks
+        box.removeAllViews()
+        if (marks.isEmpty()) {
+            box.visibility = View.GONE
+            return
+        }
+        box.visibility = View.VISIBLE
+        val ctx = holder.itemView.context
+        for (chunk in marks.chunked(3)) {
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            for (mark in chunk) {
+                val badge = TextView(ctx).apply {
+                    text = mark.label
+                    textSize = 13f
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyle.tintPill(this, GradeColors.forTextMark(ctx, mark))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = UiStyle.dp(ctx, 8)
+                        marginEnd = UiStyle.dp(ctx, 6)
+                    }
+                }
+                row.addView(badge)
+            }
+            box.addView(row)
+        }
+    }
+
     private fun detailsText(item: SubjectGrades): String {
         val lines = item.scores.mapIndexed { i, score ->
             val date = item.dates.getOrNull(i)?.let { GradeDates.toDisplay(it) } ?: "дата неизвестна"
@@ -133,6 +182,7 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
             (if (names.size == 1) "Учитель: " else "Учителя: ") + names.joinToString(", "), ""
         )
         val tail = if (trend == null) emptyList() else listOf("", trend)
-        return (head + lines + tail).joinToString("\n")
+        val words = if (item.textMarks.isEmpty()) emptyList() else listOf("", "Текстовые оценки: " + item.textMarks.joinToString(", ") { it.label })
+        return (head + lines + words + tail).joinToString("\n")
     }
 }

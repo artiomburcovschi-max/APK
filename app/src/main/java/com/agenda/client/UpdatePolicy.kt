@@ -10,7 +10,8 @@ data class UpdateInfo(
     val versionName: String,
     val apkUrl: String,
     val notes: String = "",
-    val sha256: String = ""
+    val sha256: String = "",
+    val sizeBytes: Long = 0L // 0 = размер в latest.json не указан
 )
 
 /** Итог проверки обновлений: есть новая версия, версия последняя или проверить не удалось (с причиной). */

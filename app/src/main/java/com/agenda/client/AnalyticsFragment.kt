@@ -31,6 +31,7 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
 
     private var items: List<SubjectGrades> = emptyList() // только предметы с настоящими оценками (без дескрипторов)
     private var descriptorItems: List<SubjectGrades> = emptyList() // предметы с баллами по дескрипторам: в средние не входят
+    private var includeTextMarks = false
     private var semesters: List<String> = emptyList()
     private var semesterIndex = 0
     private var tabIndex = 0
@@ -40,7 +41,9 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val profile = ChildStore(requireContext()).profileKey() // данные выбранного ребёнка
         val all = SnapshotCache(requireContext(), profile).load()
-        items = Descriptors.marksOnly(all)
+        // Текстовые оценки (Foarte bine...) попадают в средние, график и цели только при включённой настройке
+        includeTextMarks = TextMarksSettings.includeInAverage(requireContext())
+        items = TextMarks.withMarks(Descriptors.marksOnly(all), includeTextMarks)
         descriptorItems = all.filter { Descriptors.isDescriptorSubject(it) }
         goalTab = GoalTab(view, GoalStore(requireContext(), profile), ThesisStore(requireContext(), profile))
         setupTabs(view, savedInstanceState?.getInt(KEY_TAB) ?: 0)
@@ -142,7 +145,9 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
         val totalGrades = current.sumOf { it.scores.size }
         val dated = Stats.datedGrades(current)
         val skipped = Descriptors.note(Descriptors.namesOf(descriptorItems.filter { it.semester == semester }))
-        tvInfo.text = "Оценок с известной датой: ${dated.size} из $totalGrades" + (skipped?.let { "\n$it" } ?: "")
+        val marksNote = if (includeTextMarks && current.any { it.textMarks.isNotEmpty() }) TextMarks.scaleNote() else null
+        tvInfo.text = "Оценок с известной датой: ${dated.size} из $totalGrades" +
+            (skipped?.let { "\n$it" } ?: "") + (marksNote?.let { "\n$it" } ?: "")
 
         val trend = Stats.runningOverall(dated)
         if (trend.size >= 2) {

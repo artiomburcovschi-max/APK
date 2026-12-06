@@ -121,6 +121,39 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <!-- Текстовые оценки (Foarte bine, Bine...) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Текстовые оценки"
+            android:textColor="@color/wyg_text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swTextMarks"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="Учитывать текстовые оценки в среднем"
+            android:textColor="@color/wyg_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="По некоторым предметам (физкультура и др.) стоят слова вместо чисел. По умолчанию они показываются значками и в средний не входят. Если включить, слова переводятся в баллы: Foarte bine = 10, Bine = 8, Suficient = 6, Insuficient / Rău = 5, и учитываются в среднем и целях на экране «Аналитика»."
+            android:textColor="@color/wyg_text_secondary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
     <!-- Данные: полное обновление истории -->
     <LinearLayout
         android:layout_width="match_parent"

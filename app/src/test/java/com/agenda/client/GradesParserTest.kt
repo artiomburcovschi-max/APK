@@ -121,4 +121,68 @@ class GradesParserTest {
         val result = GradesParser.parse("<html><body><div>Нет таблиц с оценками</div></body></html>")
         assertTrue(result.isEmpty())
     }
+
+    // ---------- текстовые оценки (квалификативы) ----------
+
+    @Test
+    fun textMarksAreCapturedInsteadOfBeingDropped() {
+        val html = table("report_table_sem1", "Semestrul I", row("Educaţie fizică", "Foarte bine, Bine"))
+
+        val result = GradesParser.parse(html)
+
+        assertEquals(1, result.size)
+        assertTrue(result[0].scores.isEmpty())
+        assertEquals(listOf(TextMark.FOARTE_BINE, TextMark.BINE), result[0].textMarks)
+    }
+
+    @Test
+    fun numbersAndTextMarksInOneCellAreSplitAndNumberOrderIsKept() {
+        val html = table("report_table_sem1", "Semestrul I", row("Dezvoltare personală", "10, FB, 9, Suficient, 8"))
+
+        val subject = GradesParser.parse(html)[0]
+
+        assertEquals(listOf(10, 9, 8), subject.scores) // порядок чисел прежний: по нему к оценкам привязываются даты
+        assertEquals(listOf(TextMark.FOARTE_BINE, TextMark.SUFICIENT), subject.textMarks)
+    }
+
+    @Test
+    fun textMarksIgnoreCaseAndDiacritics() {
+        val html = table(
+            "report_table_sem1", "Semestrul I",
+            row("A", "FOARTE BINE, bine, SUFICIENT"),
+            row("B", "Insuficient, I, Rău, rau, RĂU")
+        )
+
+        val result = GradesParser.parse(html)
+
+        assertEquals(listOf(TextMark.FOARTE_BINE, TextMark.BINE, TextMark.SUFICIENT), result[0].textMarks)
+        assertEquals(List(5) { TextMark.INSUFICIENT }, result[1].textMarks)
+    }
+
+    @Test
+    fun shortCodesAreRecognised() {
+        val html = table("report_table_sem1", "Semestrul I", row("A", "FB, B, S, I"))
+
+        assertEquals(
+            listOf(TextMark.FOARTE_BINE, TextMark.BINE, TextMark.SUFICIENT, TextMark.INSUFICIENT),
+            GradesParser.parse(html)[0].textMarks
+        )
+    }
+
+    @Test
+    fun unknownWordsAndEmptyPartsAreStillIgnored() {
+        val html = table("report_table_sem1", "Semestrul I", row("A", "9, , Abs, N, foarte bine bine, 10"))
+
+        val subject = GradesParser.parse(html)[0]
+
+        assertEquals(listOf(9, 10), subject.scores)
+        assertTrue(subject.textMarks.isEmpty())
+    }
+
+    @Test
+    fun numericOnlySubjectsHaveNoTextMarks() {
+        val html = table("report_table_sem1", "Semestrul I", row("Chimie", "9, 10, 8"))
+
+        assertTrue(GradesParser.parse(html)[0].textMarks.isEmpty())
+    }
 }

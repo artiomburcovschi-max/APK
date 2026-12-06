@@ -94,6 +94,11 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             (requireActivity() as? AppHost)?.requestFullRefresh()
         }
 
+        // Текстовые оценки в среднем: настройка читается при открытии «Оценок» и «Аналитики», пересчитывать тут нечего
+        val textMarks = view.findViewById<SwitchCompat>(R.id.swTextMarks)
+        textMarks.isChecked = TextMarksSettings.includeInAverage(ctx) // отметка до слушателя
+        textMarks.setOnCheckedChangeListener { _, on -> TextMarksSettings.setIncludeInAverage(ctx, on) }
+
         // Уведомления о новых оценках и пропусках: тоже только если разрешено и в приложении, и в системе
         val gradeNotify = view.findViewById<SwitchCompat>(R.id.swGradeNotify)
         gradeSwitch = gradeNotify

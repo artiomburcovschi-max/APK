@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.LinearLayout
+import com.google.android.material.button.MaterialButtonToggleGroup
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -12,6 +13,7 @@ import androidx.fragment.app.Fragment
 class AbsencesFragment : Fragment(R.layout.fragment_absences) {
 
     private var host: AppHost? = null
+    private var filter = AbsenceFilter.ALL // выбор живёт, пока открыт экран: перерисовка после обновления его не сбрасывает
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val h = requireActivity() as AppHost
@@ -27,9 +29,16 @@ class AbsencesFragment : Fragment(R.layout.fragment_absences) {
         val subjects = view.findViewById<LinearLayout>(R.id.absSubjectsContainer)
         val daysTitle = view.findViewById<View>(R.id.tvAbsDaysTitle)
         val days = view.findViewById<LinearLayout>(R.id.absDaysContainer)
+        val filterGroup = view.findViewById<MaterialButtonToggleGroup>(R.id.absFilterGroup)
+        val tvFilterNote = view.findViewById<TextView>(R.id.tvAbsFilterNote)
+        val filterIds = mapOf(
+            R.id.btnAbsFilterAll to AbsenceFilter.ALL,
+            R.id.btnAbsFilterUnmotivated to AbsenceFilter.UNMOTIVATED,
+            R.id.btnAbsFilterMotivated to AbsenceFilter.MOTIVATED
+        )
 
         fun render() {
-            val screen = AbsenceScreens.build(h.extras.absences)
+            val screen = AbsenceScreens.build(h.extras.absences, filter)
             subjects.removeAllViews()
             days.removeAllViews()
             if (screen == null) {
@@ -84,7 +93,11 @@ class AbsencesFragment : Fragment(R.layout.fragment_absences) {
                 subjects.addView(row)
             }
 
-            daysTitle.visibility = if (screen.days.isEmpty()) View.GONE else View.VISIBLE
+            // Переключатель виден, пока есть подробный список, даже если фильтр ничего не оставил: иначе не вернуться на «Все»
+            daysTitle.visibility = if (screen.hasEntries) View.VISIBLE else View.GONE
+            filterGroup.visibility = if (screen.hasEntries) View.VISIBLE else View.GONE
+            tvFilterNote.text = screen.filterNote.orEmpty()
+            tvFilterNote.visibility = if (screen.filterNote == null) View.GONE else View.VISIBLE
             for (day in screen.days) {
                 // день одной карточкой: дата сверху, пропущенные уроки списком внутри
                 val card = inflater.inflate(R.layout.item_abs_day, days, false)
@@ -111,6 +124,15 @@ class AbsencesFragment : Fragment(R.layout.fragment_absences) {
                     }
                     entriesBox.addView(row)
                 }
+            }
+        }
+        // Сначала отмечаем текущий выбор, и только потом вешаем слушатель: иначе отметка сама его вызовет
+        filterGroup.check(filterIds.entries.first { it.value == filter }.key)
+        filterGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            val picked = filterIds[checkedId]
+            if (isChecked && picked != null && picked != filter) {
+                filter = picked
+                render()
             }
         }
         render()

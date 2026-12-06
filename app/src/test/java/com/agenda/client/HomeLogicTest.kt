@@ -78,4 +78,69 @@ class HomeLogicTest {
     fun noHomeworkGivesAnEmptyList() {
         assertTrue(HomeLogic.homeworkSoon(PortalExtras(), today).isEmpty())
     }
+
+    // ---------- актуальная дата ДЗ после 14:25 ----------
+
+    private val utc = java.util.TimeZone.getTimeZone("UTC")
+
+    private fun at(date: String, hhmm: String) = LessonClock.epoch(date, hhmm, utc)!!
+
+    private fun day(date: String, endOfLast: String) = listOf(
+        Lesson(date, 1, "08:00", "08:45", "Matematică", "", "Т", "", emptyList()),
+        Lesson(date, 2, "13:30", endOfLast, "Fizică", "", "Т", "", emptyList())
+    )
+
+    @Test
+    fun homeworkDateIsTodayBefore1425() {
+        val lessons = day("2026-11-25", "14:15")
+        assertEquals("2026-11-25", HomeworkLogic.relevantDate(lessons, at("2026-11-25", "14:24"), utc))
+        assertEquals("2026-11-25", HomeworkLogic.relevantDate(lessons, at("2026-11-25", "09:00"), utc))
+    }
+
+    @Test
+    fun homeworkDateSwitchesToTomorrowAt1425WhenLessonsAreOver() {
+        val lessons = day("2026-11-25", "14:15")
+        assertEquals("2026-11-26", HomeworkLogic.relevantDate(lessons, at("2026-11-25", "14:25"), utc))
+        assertEquals("2026-11-26", HomeworkLogic.relevantDate(lessons, at("2026-11-25", "20:00"), utc))
+    }
+
+    @Test
+    fun homeworkDateWaitsForTheLastLessonWhenItEndsAfter1425() {
+        val lessons = day("2026-11-25", "15:10")
+        assertEquals("2026-11-25", HomeworkLogic.relevantDate(lessons, at("2026-11-25", "14:30"), utc)) // урок ещё идёт
+        assertEquals("2026-11-25", HomeworkLogic.relevantDate(lessons, at("2026-11-25", "15:09"), utc))
+        assertEquals("2026-11-26", HomeworkLogic.relevantDate(lessons, at("2026-11-25", "15:10"), utc)) // кончился
+    }
+
+    @Test
+    fun homeworkDateUsesOnlyTheThresholdWhenThereAreNoLessonsToday() {
+        val lessons = day("2026-11-26", "14:15") // уроки только завтра
+        assertEquals("2026-11-25", HomeworkLogic.relevantDate(lessons, at("2026-11-25", "14:24"), utc))
+        assertEquals("2026-11-26", HomeworkLogic.relevantDate(lessons, at("2026-11-25", "14:25"), utc))
+        assertEquals("2026-11-26", HomeworkLogic.relevantDate(emptyList(), at("2026-11-25", "16:00"), utc))
+    }
+
+    @Test
+    fun homeworkDateRollsOverTheEndOfTheMonth() {
+        assertEquals("2026-12-01", HomeworkLogic.relevantDate(emptyList(), at("2026-11-30", "15:00"), utc))
+    }
+
+    @Test
+    fun afterTheSwitchTodaysHomeworkLeavesSoonAndTomorrowsIsShownOnHome() {
+        val extras = PortalExtras(
+            lessons = listOf(
+                lesson("2026-11-25", 2, "Matematică", "упр. 5"),
+                lesson("2026-11-26", 1, "Fizică", "§12")
+            )
+        )
+        val date = HomeworkLogic.relevantDate(extras.lessons, at("2026-11-25", "15:00"), utc)
+
+        assertEquals("2026-11-26", date)
+        assertEquals(listOf("Fizică"), HomeLogic.homeworkSoon(extras, date).map { it.subject }) // сегодняшнее ушло
+        val rows = HomeworkLogic.rows(extras, date)
+        val sections = rows.filterIsInstance<HwRow.Section>().map { it.title }
+        assertEquals(listOf(HomeworkLogic.SECTION_SOON, "Последние ${HomeworkLogic.PAST_DAYS} дней"), sections)
+        // сегодняшнее ДЗ теперь в «Последних днях», а чек-ины «Скоро» считают только завтрашнее
+        assertEquals(1, HomeworkDoneLogic.progress(rows, emptySet()).total)
+    }
 }

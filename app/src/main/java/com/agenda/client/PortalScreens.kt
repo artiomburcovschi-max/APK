@@ -65,6 +65,30 @@ object HomeworkLogic {
 
     const val PAST_DAYS = 14
 
+    /** С этого времени (14:25) сегодняшнее ДЗ перестаёт быть «актуальным», если уроки на сегодня уже закончились. */
+    const val SWITCH_MINUTES = 14 * 60 + 25
+
+    /**
+     * Дата, по которой считаем актуальное ДЗ и чек-ины: сегодня, а когда уроки закончились и время не раньше
+     * [switchMinutes], уже завтра. Уроков сегодня нет или у них нет разборчивого времени: решает один порог.
+     * Одна функция на «Главную» и «Домашку», чтобы экраны не расходились друг с другом.
+     */
+    fun relevantDate(
+        lessons: List<Lesson>,
+        nowMs: Long = System.currentTimeMillis(),
+        zone: TimeZone = TimeZone.getDefault(),
+        switchMinutes: Int = SWITCH_MINUTES
+    ): String {
+        val today = LessonClock.isoOf(nowMs, zone)
+        val c = GregorianCalendar(zone)
+        c.timeInMillis = nowMs
+        val minutesNow = c.get(GregorianCalendar.HOUR_OF_DAY) * 60 + c.get(GregorianCalendar.MINUTE)
+        if (minutesNow < switchMinutes) return today
+        val slots = LessonClock.slots(lessons, today, zone)
+        val lessonsOver = slots.isEmpty() || nowMs >= slots.maxOf { it.endMs }
+        return if (lessonsOver) LessonClock.shiftIso(today, 1) ?: today else today
+    }
+
     /** Название блока ближайших заданий (сегодня и позже); по нему считается, сколько ещё осталось сделать. */
     const val SECTION_SOON = "Скоро"
 
@@ -100,6 +124,18 @@ object HomeworkLogic {
 /** Пропуски одного дня для экрана. */
 data class AbsenceDay(val title: String, val entries: List<AbsenceEntry>)
 
+/** Фильтр списка «По дням»: какие пропуски показывать. */
+enum class AbsenceFilter(val label: String) {
+    ALL("Все"), UNMOTIVATED("Немотивированные"), MOTIVATED("Мотивированные");
+
+    /** «Все» показывает и пропуски с неизвестным статусом, остальные фильтры только свой статус. */
+    fun accepts(status: AbsenceStatus): Boolean = when (this) {
+        ALL -> true
+        UNMOTIVATED -> status == AbsenceStatus.UNMOTIVATED
+        MOTIVATED -> status == AbsenceStatus.MOTIVATED
+    }
+}
+
 data class AbsenceScreen(
     val totalLine: String,
     val semesterLines: List<String>,
@@ -107,7 +143,11 @@ data class AbsenceScreen(
     val subjects: List<SubjectAbsences>,
     val days: List<AbsenceDay>,
     /** Не null, если подробный список неполный: честно говорим об этом, а сводке доверяем. */
-    val listNote: String?
+    val listNote: String?,
+    /** Есть ли вообще подробный список (до фильтра): по нему решаем, показывать ли переключатель. */
+    val hasEntries: Boolean = false,
+    /** Не null, если фильтр ничего не оставил: пустой список без объяснения выглядел бы как поломка. */
+    val filterNote: String? = null
 )
 
 object AbsenceScreens {
@@ -118,7 +158,7 @@ object AbsenceScreens {
         AbsenceStatus.UNKNOWN -> "статус неизвестен"
     }
 
-    fun build(data: AbsenceData?): AbsenceScreen? {
+    fun build(data: AbsenceData?, filter: AbsenceFilter = AbsenceFilter.ALL): AbsenceScreen? {
         if (data == null) return null
 
         val motivated = (data.semester1?.motivated ?: 0) + (data.semester2?.motivated ?: 0)
@@ -129,7 +169,7 @@ object AbsenceScreens {
         data.semester1?.let { lines.add("Семестр 1: " + semesterText(it)) }
         data.semester2?.let { lines.add("Семестр 2: " + semesterText(it)) }
 
-        val days = data.entries.groupBy { it.date }.toSortedMap(compareByDescending { it })
+        val days = data.entries.filter { filter.accepts(it.status) }.groupBy { it.date }.toSortedMap(compareByDescending { it })
             .map { (date, list) ->
                 val title = DiaryLogic.dayTitle(date) + " · " + list.size + " " +
                     RuWords.plural(list.size, "урок", "урока", "уроков")
@@ -154,7 +194,13 @@ object AbsenceScreens {
                 .filter { it.semester1.total + it.semester2.total > 0 }
                 .sortedWith(compareByDescending<SubjectAbsences> { it.semester1.total + it.semester2.total }.thenBy { it.subject }),
             days = days,
-            listNote = note
+            listNote = note,
+            hasEntries = data.entries.isNotEmpty(),
+            filterNote = if (days.isEmpty() && data.entries.isNotEmpty()) {
+                "В подробном списке нет пропусков с таким статусом"
+            } else {
+                null
+            }
         )
     }
 

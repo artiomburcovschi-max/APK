@@ -73,4 +73,55 @@ class StatsTest {
     fun runningOverallOfNothingIsEmpty() {
         assertTrue(Stats.runningOverall(emptyList()).isEmpty())
     }
+
+    // ---------- текстовые оценки в средних ----------
+
+    @Test
+    fun textMarksAreNotInTheAveragesByDefault() {
+        val items = listOf(
+            SubjectGrades("Chimie", listOf(10, 10)),
+            SubjectGrades("Educaţie fizică", emptyList(), textMarks = listOf(TextMark.SUFICIENT))
+        )
+
+        val averages = Stats.subjectAverages(TextMarks.withMarks(items, include = false))
+
+        assertEquals(1, averages.size) // физкультура без чисел в средние не попадает
+        assertEquals(10.0, Stats.overall(averages)!!, eps)
+    }
+
+    @Test
+    fun textMarksJoinTheOverallWhenTheSettingIsOn() {
+        val items = listOf(
+            SubjectGrades("Chimie", listOf(10, 10)),
+            SubjectGrades("Educaţie fizică", emptyList(), textMarks = listOf(TextMark.BINE, TextMark.SUFICIENT)) // (8 + 6) / 2 = 7
+        )
+
+        val averages = Stats.subjectAverages(TextMarks.withMarks(items, include = true))
+
+        assertEquals(2, averages.size)
+        assertEquals(7.0, averages.first { it.subject == "Educaţie fizică" }.average, eps)
+        assertEquals(8.5, Stats.overall(averages)!!, eps) // (10 + 7) / 2
+    }
+
+    @Test
+    fun textMarksMixedWithNumbersAverageTogetherWhenOn() {
+        val items = listOf(SubjectGrades("Dezvoltare personală", listOf(10), textMarks = listOf(TextMark.INSUFICIENT)))
+
+        val averages = Stats.subjectAverages(TextMarks.withMarks(items, include = true))
+
+        assertEquals(7.5, averages[0].average, eps) // (10 + 5) / 2
+        assertEquals(2, averages[0].count)
+    }
+
+    @Test
+    fun textMarksNeverEnterTheDatedTrend() {
+        val items = listOf(
+            SubjectGrades("Chimie", listOf(9), dates = listOf("2026-10-01"), textMarks = listOf(TextMark.FOARTE_BINE))
+        )
+
+        val dated = Stats.datedGrades(TextMarks.withMarks(items, include = true))
+
+        assertEquals(1, dated.size) // у дописанного балла даты нет: в динамику «по оценкам с датой» он не идёт
+        assertEquals(9, dated[0].score)
+    }
 }

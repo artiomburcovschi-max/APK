@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity(), AppHost {
     private lateinit var extrasStore: PortalExtrasStore
     private lateinit var detailsStore: LessonDetailsStore
     private lateinit var updater: UpdateChecker
+    private lateinit var installer: UpdateInstaller
     private lateinit var store: CredentialStore
     private lateinit var childStore: ChildStore
 
@@ -132,7 +133,13 @@ class MainActivity : AppCompatActivity(), AppHost {
         }
     }
 
-    override fun openUpdate(info: UpdateInfo) = openUrl(info.apkUrl)
+    // Скачиваем внутри приложения, сверяем SHA-256 и только потом открываем установку (см. UpdateInstaller)
+    override fun openUpdate(info: UpdateInfo) = installer.start(info)
+
+    override fun onDestroy() {
+        if (::installer.isInitialized) installer.cancel() // окно скачивания не должно пережить Activity
+        super.onDestroy()
+    }
 
     override fun loadLessonDetails(lesson: Lesson, onResult: (DetailsResult) -> Unit) {
         // Пока идёт обновление, WebView занят входом и листанием месяцев: на портал не ходим, но сохранённое покажем
@@ -214,6 +221,7 @@ class MainActivity : AppCompatActivity(), AppHost {
         detailsStore = LessonDetailsStore(this, profile) // загруженные «Detalii lecție» этого ребёнка, работают без сети
         extrasState = extrasStore.load()
         updater = UpdateChecker(this, client)
+        installer = UpdateInstaller(this, client)
         accountTypeValue = store.loadType()
 
         setContentView(R.layout.activity_main)
@@ -884,7 +892,7 @@ class MainActivity : AppCompatActivity(), AppHost {
         }
         banner.visibility = View.VISIBLE
         findViewById<TextView>(R.id.tvUpdate).text = "Доступна версия ${info.versionName}. Нажми, чтобы скачать"
-        banner.setOnClickListener { openUrl(info.apkUrl) }
+        banner.setOnClickListener { installer.start(info) }
         findViewById<Button>(R.id.btnUpdateDismiss).setOnClickListener {
             updater.dismiss(info)
             banner.visibility = View.GONE
@@ -1078,8 +1086,10 @@ class MainActivity : AppCompatActivity(), AppHost {
         }
     }
 
-    // Человеку показываем только процент: названия этапов («открываю портал» и т.п.) убраны
-    private fun loadingStatus(p: RefreshProgress): String = "${p.percent}%"
+    // Названия этапов («открываю портал» и т.п.) человеку не показываем; процент живёт в панели с полоской,
+    // а в строку статуса его подставляет экран, только если панель скрыта (см. RefreshStatusText)
+    @Suppress("UNUSED_PARAMETER")
+    private fun loadingStatus(p: RefreshProgress): String = RefreshStatusText.LOADING
 
     private fun advanceProgress(stage: RefreshStage, sub: Int = 0) {
         val current = progressState ?: return

@@ -1,10 +1,17 @@
 package com.agenda.client
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.animation.AnimationUtils
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -30,6 +37,7 @@ class GradesFragment : Fragment(R.layout.fragment_grades) {
 
         val tvStatus = view.findViewById<TextView>(R.id.tvStatus)
         view.findViewById<Button>(R.id.btnRefresh).setOnClickListener { h.requestRefresh() }
+        view.findViewById<View>(R.id.btnShareGrades).setOnClickListener { showShareDialog(h) }
 
         val panel = view.findViewById<View>(R.id.progressPanel)
         val tvPercent = view.findViewById<TextView>(R.id.tvProgressPercent)
@@ -39,15 +47,17 @@ class GradesFragment : Fragment(R.layout.fragment_grades) {
 
         fun render() {
             adapter.teachers = TeacherLookup.bySubject(h.extras.dosar)
+            adapter.includeTextMarks = TextMarksSettings.includeInAverage(requireContext())
             adapter.submit(h.grades)
             if (!enterPlayed && h.grades.isNotEmpty()) {
                 enterPlayed = true
                 rv.scheduleLayoutAnimation()
             }
-            tvStatus.text = h.status
-
-            // Панель видна, пока идёт обновление и человек её не скрыл (строка статуса с процентом остаётся всегда)
             val progress = h.progress
+            // Процент показывает панель с полоской; в строке статуса он появляется, только если панель скрыта
+            tvStatus.text = RefreshStatusText.line(h.status, progress?.percent, h.progressHidden)
+
+            // Панель видна, пока идёт обновление и человек её не скрыл
             if (progress != null && !h.progressHidden) {
                 panel.visibility = View.VISIBLE
                 tvPercent.text = "${progress.percent}%"
@@ -62,6 +72,37 @@ class GradesFragment : Fragment(R.layout.fragment_grades) {
     }
 
     private var smoothBar: SmoothProgress? = null
+
+    /** «Скопировать» кладёт оценки в буфер обмена, «Отправить текстом» открывает системное окно выбора приложения. */
+    private fun showShareDialog(h: AppHost) {
+        val ctx = requireContext()
+        val text = ShareText.grades(h.grades, TextMarksSettings.includeInAverage(ctx))
+        if (h.grades.none { it.scores.isNotEmpty() || it.textMarks.isNotEmpty() }) {
+            Toast.makeText(ctx, "Оценок пока нет", Toast.LENGTH_SHORT).show()
+            return
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Поделиться оценками")
+            .setItems(arrayOf("Скопировать", "Отправить текстом")) { _, which ->
+                if (which == 0) {
+                    val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Оценки", text))
+                    Toast.makeText(ctx, "Оценки скопированы", Toast.LENGTH_SHORT).show()
+                } else {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    try {
+                        startActivity(Intent.createChooser(send, "Отправить оценки"))
+                    } catch (e: ActivityNotFoundException) {
+                        Toast.makeText(ctx, "Не нашлось приложения, чтобы отправить текст", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
 
     override fun onDestroyView() {
         smoothBar?.cancel()

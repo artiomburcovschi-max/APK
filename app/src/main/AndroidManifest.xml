@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Установка скачанного обновления: без этого разрешения система не запустит установщик из приложения -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Уведомление «Урок сейчас»: показ уведомлений (Android 13+, спрашивается при включении в настройках),
          повторная постановка будильника после перезагрузки, плашка «живого обновления» на Android 16+ -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -35,6 +38,17 @@
             android:name=".MainActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Отдаёт установщику скачанный APK обновления (cache/updates), см. UpdateInstaller и res/xml/file_paths.xml -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- Уведомление «Урок сейчас»: будильник границы урока, перезагрузка, обновление приложения, смена времени -->
         <receiver

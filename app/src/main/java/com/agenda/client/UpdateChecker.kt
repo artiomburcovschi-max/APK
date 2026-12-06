@@ -19,7 +19,7 @@ object UpdateInfoParser {
         val name = o.getString("versionName")
         val url = o.getString("apkUrl")
         if (code <= 0 || name.isBlank() || url.isBlank()) null
-        else UpdateInfo(code, name, url, o.optString("notes", ""), o.optString("sha256", ""))
+        else UpdateInfo(code, name, url, o.optString("notes", ""), o.optString("sha256", ""), o.optLong("sizeBytes", 0L))
     } catch (e: Exception) {
         null
     }

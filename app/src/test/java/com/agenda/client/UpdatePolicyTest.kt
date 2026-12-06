@@ -164,4 +164,23 @@ class UpdatePolicyTest {
             UpdateText.status(never, null)
         )
     }
+
+    // ---------- sizeBytes в latest.json ----------
+
+    @Test
+    fun updateInfoReadsSizeBytesAndSha() {
+        val json = """{"versionCode":1300,"versionName":"0.13.0","apkUrl":"${prefix}v0.13.0/app.apk","sha256":"abc","sizeBytes":5561656}"""
+
+        val info = UpdateInfoParser.parse(json)!!
+
+        assertEquals(5561656L, info.sizeBytes)
+        assertEquals("abc", info.sha256)
+    }
+
+    @Test
+    fun missingSizeBytesMeansUnknown() {
+        val json = """{"versionCode":1300,"versionName":"0.13.0","apkUrl":"${prefix}v0.13.0/app.apk"}"""
+
+        assertEquals(0L, UpdateInfoParser.parse(json)!!.sizeBytes)
+    }
 }
