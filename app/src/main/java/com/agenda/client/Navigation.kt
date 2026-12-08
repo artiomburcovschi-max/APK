@@ -21,6 +21,7 @@ enum class Section(val key: String, val title: String, val tab: Tab, val isRoot:
     DIARY("diary", "Дневник", Tab.MORE, false),
     HOMEWORK("homework", "Домашка", Tab.MORE, false),
     ABSENCES("absences", "Пропуски", Tab.MORE, false),
+    HOLIDAYS("holidays", "Каникулы и учебный год", Tab.MORE, false),
     TEACHERS("teachers", "Учителя", Tab.MORE, false),
     ACCOUNT("account", "Аккаунт", Tab.MORE, false),
     SETTINGS("settings", "Настройки", Tab.MORE, false),
@@ -38,7 +39,7 @@ object NavLogic {
 
     /** Строки списка «Ещё» сверху вниз. «Новые оценки» сюда не входят: к ним ведёт «Главная». */
     val MORE_ITEMS: List<Section> = listOf(
-        Section.DIARY, Section.HOMEWORK, Section.ABSENCES, Section.TEACHERS,
+        Section.DIARY, Section.HOMEWORK, Section.ABSENCES, Section.HOLIDAYS, Section.TEACHERS,
         Section.ACCOUNT, Section.SETTINGS, Section.ABOUT
     )
 

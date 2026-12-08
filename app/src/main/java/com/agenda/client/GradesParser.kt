@@ -9,6 +9,23 @@ import org.jsoup.Jsoup
  */
 object GradesParser {
 
+    /**
+     * Номер семестра по каждой таблице: название (aria-label) -> N из id «report_table_semN».
+     * Нужен слиянию оценок (GradesMerge), чтобы не гадать по тексту названия, какой это семестр.
+     */
+    fun semesterNumbers(html: String): Map<String, Int> {
+        val result = LinkedHashMap<String, Int>()
+        for (table in Jsoup.parse(html).select("table[id^=report_table_sem]")) {
+            val no = Regex("report_table_sem(\\d+)").find(table.id())?.groupValues?.get(1)?.toIntOrNull() ?: continue
+            result.putIfAbsent(table.attr("aria-label"), no)
+        }
+        return result
+    }
+
+    /** С какой даты идёт текущий семестр (P1_BEGIN_SEMESTER_DATE, «01.09.2026») в виде «yyyy-MM-dd»; нет или неразборчиво: null. */
+    fun beginSemesterIso(html: String): String? =
+        GradeDates.toIso(Jsoup.parse(html).select("#P1_BEGIN_SEMESTER_DATE").attr("value"))
+
     fun parse(html: String): List<SubjectGrades> {
         val doc = Jsoup.parse(html)
         val result = mutableListOf<SubjectGrades>()

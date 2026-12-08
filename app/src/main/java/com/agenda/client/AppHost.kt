@@ -1,5 +1,7 @@
 package com.agenda.client
 
+import androidx.lifecycle.LifecycleOwner
+
 interface AppHost {
     /** Последний показанный список оценок */
     val grades: List<SubjectGrades>
@@ -18,7 +20,7 @@ interface AppHost {
     fun hideProgress()
 
 
-    fun setStateListener(listener: (() -> Unit)?)
+    fun observeState(owner: LifecycleOwner, listener: () -> Unit)
 
 
     fun requestRefresh()

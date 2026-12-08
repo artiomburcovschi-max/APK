@@ -103,7 +103,7 @@ class ScheduleFragment : Fragment(R.layout.fragment_schedule) {
         updateLive()
 
         // После обновления оценок в памяти могли появиться новые уроки
-        ScreenRefresh.listen(h) { renderList(); updateLive() }
+        ScreenRefresh.listen(h, viewLifecycleOwner) { renderList(); updateLive() }
     }
 
     override fun onResume() {
@@ -314,7 +314,6 @@ class ScheduleFragment : Fragment(R.layout.fragment_schedule) {
 
     override fun onDestroyView() {
         handler.removeCallbacks(ticker)
-        host?.setStateListener(null) // слушатель в AppHost один на всё приложение: снимаем за собой
         host = null
         ui = null
         lastStateKey = null

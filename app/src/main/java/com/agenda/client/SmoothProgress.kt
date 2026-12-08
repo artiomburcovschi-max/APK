@@ -4,7 +4,11 @@ import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
 import com.google.android.material.progressindicator.LinearProgressIndicator
 
-
+/**
+ * Плавно двигает полоску обновления к нужному проценту вместо скачков: чем дальше прыжок, тем дольше едем
+ * (см. ProgressAnimation). Если процент не вырос (началось новое обновление), просто ставит его сразу.
+ * Один объект на одну полоску; при закрытии экрана вызвать [cancel].
+ */
 class SmoothProgress(private val bar: LinearProgressIndicator) {
     private var animator: ValueAnimator? = null
     private var shown = 0       // что сейчас нарисовано
@@ -33,6 +37,7 @@ class SmoothProgress(private val bar: LinearProgressIndicator) {
         }
     }
 
+    /** Остановить движение и забыть, где были (панель скрыта или экран закрыт): следующий показ начнётся с нуля. */
     fun cancel() {
         animator?.cancel()
         animator = null

@@ -3,9 +3,14 @@ package com.agenda.client
 import java.text.Normalizer
 import java.util.Locale
 
-
+/**
+ * Истёкший сеанс портала. Если страница не показала ни формы входа, ни кнопок входа, ни таблицы оценок, а в её тексте
+ * сказано, что сеанс закончился, нужно стереть куки портала и открыть вход заново (чистый Kotlin).
+ * Текст страницы присылает JS-автомат (первые символы body), решение принимаем здесь, чтобы оно проверялось тестами.
+ */
 object SessionExpiry {
 
+    /** Сколько раз за одно обновление сбрасываем сеанс: одного раза хватает, а на втором портал не лечится. */
     const val MAX_RESETS = 1
 
     private val patterns = listOf(
@@ -26,9 +31,11 @@ object SessionExpiry {
         return patterns.any { it.containsMatchIn(folded) }
     }
 
+    /** Сбрасывать сеанс, если страница похожа на «сеанс закончился» и сброс в этом обновлении ещё не делали. */
     fun shouldReset(pageText: String?, resetsDone: Int): Boolean =
         resetsDone < MAX_RESETS && looksExpired(pageText)
 
+    /** Нижний регистр и без диакритики: «Sesiunea a expirată» и «sesiunea a expirata» одно и то же. */
     private fun fold(s: String): String =
         Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")

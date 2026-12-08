@@ -62,7 +62,7 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
 
         // Когда обновление закончилось, ленту перечитываем: возможно, появились новые оценки
         var wasLoading = h.progress != null
-        h.setStateListener {
+        h.observeState(viewLifecycleOwner) {
             val loading = h.progress != null
             if (wasLoading && !loading) load()
             wasLoading = loading
@@ -70,7 +70,6 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
     }
 
     override fun onDestroyView() {
-        host?.setStateListener(null)
         host = null
         super.onDestroyView()
     }

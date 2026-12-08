@@ -22,6 +22,7 @@ object PortalJson {
                         .put("d", l.date).put("o", l.order).put("st", l.start).put("en", l.end)
                         .put("s", l.subject).put("r", l.room).put("t", l.teacher).put("h", l.homework)
                         .put("g", JSONArray(l.grades))
+                        .put("tm", JSONArray(l.textMarks.map { m -> m.code }))
                 )
             }
         })
@@ -71,7 +72,9 @@ object PortalJson {
                     Lesson(
                         it.getString("d"), it.getInt("o"), it.optString("st"), it.optString("en"),
                         it.getString("s"), it.optString("r"), it.optString("t"), it.optString("h"),
-                        it.optJSONArray("g").ints()
+                        it.optJSONArray("g").ints(),
+                        // в файлах прошлых версий поля нет: тогда текстовых оценок нет
+                        it.optJSONArray("tm")?.let { arr -> (0 until arr.length()).mapNotNull { i -> TextMark.fromCode(arr.optString(i, "")) } }.orEmpty()
                     )
                 },
                 homework = root.optJSONArray("homework").objects().map {

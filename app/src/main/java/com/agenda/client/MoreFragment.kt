@@ -44,6 +44,7 @@ class MoreFragment : Fragment(R.layout.fragment_more) {
         Section.DIARY -> R.drawable.ic_nav_diary
         Section.HOMEWORK -> R.drawable.ic_nav_homework
         Section.ABSENCES -> R.drawable.ic_nav_absences
+        Section.HOLIDAYS -> R.drawable.ic_nav_holidays
         Section.TEACHERS -> R.drawable.ic_nav_recent // как было в шторке: отдельного значка у учителей нет
         Section.ACCOUNT -> R.drawable.ic_nav_account
         Section.SETTINGS -> R.drawable.ic_nav_settings

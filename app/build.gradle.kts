@@ -7,7 +7,7 @@ plugins {
 
 // Переменные версии приложения перед блоком android
 val vMajor = 0
-val vMinor = 16
+val vMinor = 17
 val vPatch = 0
 
 android {
@@ -43,6 +43,13 @@ android {
         versionName = "$vMajor.$vMinor.$vPatch"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // В релизный APK попадают только эти языки: библиотеки (material, appcompat и др.) тянут десятки переводов,
+    // которых в приложении никто не увидит. Ресурсы без языка (русские по умолчанию) остаются всегда.
+    // Это то же самое, что resourceConfigurations += listOf("ru", "ro", "en") в старом DSL: в AGP 9 его заменил localeFilters.
+    androidResources {
+        localeFilters += listOf("ru", "ro", "en")
     }
 
     buildTypes {

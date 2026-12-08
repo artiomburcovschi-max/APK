@@ -29,6 +29,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val progressHide: Button = root.findViewById(R.id.btnHomeProgressHide)
         val progressBar: LinearProgressIndicator = root.findViewById(R.id.homeProgressBar)
         val smooth = SmoothProgress(progressBar) // плавное движение полоски
+        val holiday: TextView = root.findViewById(R.id.tvHomeHoliday)
         val liveCard: View = root.findViewById(R.id.cardHomeLive)
         val liveTitle: TextView = root.findViewById(R.id.tvHomeLiveTitle)
         val countdown: TextView = root.findViewById(R.id.tvHomeCountdown)
@@ -45,6 +46,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     private var host: AppHost? = null
     private var ui: Views? = null
     private var renderedHwDate = "" // дата, по которой сейчас нарисована домашка
+    private var renderedHintDate = "" // день, на который посчитана строка про каникулы
     private val handler = Handler(Looper.getMainLooper())
 
     private val ticker = object : Runnable {
@@ -53,6 +55,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             // Экран мог остаться открытым в 14:25 (или в полночь): актуальная дата сменилась, ДЗ перерисовываем
             val h = host
             if (h != null && ui != null && HomeworkLogic.relevantDate(h.extras.lessons) != renderedHwDate) renderHomework()
+            if (ui != null && DiaryLogic.todayIso() != renderedHintDate) renderHoliday() // наступил новый день
             // следующий тик на границе секунды: цифры меняются ровно
             handler.postDelayed(this, 1000L - System.currentTimeMillis() % 1000L + 15L)
         }
@@ -69,16 +72,18 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         views.liveCard.setOnClickListener { h.openSection(Section.SCHEDULE) }
         views.allRecent.setOnClickListener { h.openSection(Section.RECENT) }
         views.allHw.setOnClickListener { h.openSection(Section.HOMEWORK) }
+        views.holiday.setOnClickListener { h.openSection(Section.HOLIDAYS) }
 
         renderStatus()
+        renderHoliday()
         renderHomework()
         loadRecent()
         updateLive()
 
-        // Слушатель в AppHost один на всё приложение: снимаем его в onDestroyView.
+        // Подписка снимается сама вместе с экраном (observeState).
         // Статус перерисовываем на каждый тик обновления, остальное только когда обновление закончилось.
         var wasLoading = h.progress != null
-        h.setStateListener {
+        h.observeState(viewLifecycleOwner) {
             val loading = h.progress != null
             renderStatus()
             if (wasLoading && !loading) {
@@ -102,6 +107,18 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     override fun onPause() {
         handler.removeCallbacks(ticker)
         super.onPause()
+    }
+
+    // ---------- каникулы ----------
+
+    /** Короткая строка про каникулы (идут или скоро). Далеко, год не известен или всё позади: блок скрыт. */
+    private fun renderHoliday() {
+        val views = ui ?: return
+        val today = DiaryLogic.todayIso()
+        renderedHintDate = today
+        val hint = SchoolYearLogic.homeHint(SchoolYearLogic.planFor(today), today)
+        views.holiday.text = hint.orEmpty()
+        views.holiday.visibility = if (hint == null) View.GONE else View.VISIBLE
     }
 
     // ---------- статус ----------
@@ -226,7 +243,6 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     override fun onDestroyView() {
         handler.removeCallbacks(ticker)
-        host?.setStateListener(null) // слушатель в AppHost один на всё приложение: снимаем за собой
         host = null
         ui?.smooth?.cancel()
         ui = null

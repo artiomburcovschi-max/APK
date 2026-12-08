@@ -453,15 +453,13 @@
                             android:textSize="15sp"
                             android:visibility="gone" />
 
-                        <com.google.android.material.button.MaterialButton
+                        <Button
                             android:id="@+id/btnWhatIfReset"
-                            style="@style/Widget.MaterialComponents.Button.TextButton"
+                            style="?android:attr/borderlessButtonStyle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Сбросить"
-                            android:textColor="@color/wyg_primary"
                             android:visibility="gone" />
-
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>

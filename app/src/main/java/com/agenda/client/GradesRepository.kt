@@ -81,6 +81,7 @@ class GradesRepository(context: Context, profile: String = "") {
                 for (change in changes) apply(db, change, now)
                 allChanges.addAll(changes)
             }
+            fillOwnDates(db, parsed)
             fillDates(db, parsed, recent)
             db.setTransactionSuccessful()
         } finally {
@@ -91,7 +92,7 @@ class GradesRepository(context: Context, profile: String = "") {
         val stored = loadAll(db)
         val display = parsed.map { item ->
             val rows = stored[item.semester to item.subject].orEmpty()
-            item.copy(dates = item.scores.indices.map { rows.getOrNull(it)?.date })
+            item.copy(dates = item.scores.indices.map { rows.getOrNull(it)?.date ?: item.dates.getOrNull(it) })
         }
 
         // Первый запуск: всё что есть на портале это "точка отсчёта", а не "новые оценки"
@@ -102,6 +103,24 @@ class GradesRepository(context: Context, profile: String = "") {
     @Synchronized
     fun clearAll() {
         helper.writableDatabase.execSQL("DELETE FROM grades")
+    }
+
+    /**
+     * Даты, которые уже знает слияние оценок (оценки из Agendă и «Note recente» приходят сразу с точной датой).
+     * Пишем только туда, где в базе даты ещё нет: однажды записанная дата не меняется.
+     */
+    private fun fillOwnDates(db: SQLiteDatabase, parsed: List<SubjectGrades>) {
+        for (item in parsed) {
+            if (item.dates.size != item.scores.size) continue
+            for ((position, date) in item.dates.withIndex()) {
+                if (date == null) continue
+                db.execSQL(
+                    "UPDATE grades SET grade_date = ? " +
+                        "WHERE semester = ? AND subject = ? AND position = ? AND grade_date IS NULL",
+                    arrayOf<Any?>(date, item.semester, item.subject, position)
+                )
+            }
+        }
     }
 
     /**

@@ -288,4 +288,47 @@ class PortalParsersTest {
         // «a» в кружке значит «absent» (пропуск), это не оценка
         assertTrue(lessons.first { it.order == 5 }.grades.isEmpty())
     }
+
+    // ---------- текстовые оценки в уроках Agendă ----------
+
+    @Test
+    fun aWordGradeOnALessonIsKeptAsATextMark() {
+        val html = """
+            <table><tbody><tr><td data-date="2026-10-01"><div class="lesson-card">
+              <span class="lesson-order">3</span><div class="lesson-time"><span>10:00</span><span>10:45</span></div>
+              <div class="lesson-text-wrap">Educaţie fizică</div>
+              <span class="lesson-grade">Foarte bine</span>
+            </div></td></tr></tbody></table>
+        """.trimIndent()
+
+        val lesson = AgendaParser.parseLessons(html).single()
+
+        assertTrue(lesson.grades.isEmpty())
+        assertEquals(listOf(TextMark.FOARTE_BINE), lesson.textMarks)
+    }
+
+    @Test
+    fun numbersAndWordsOnOneLessonAreSeparated() {
+        val html = """
+            <table><tbody><tr><td data-date="2026-10-01"><div class="lesson-card">
+              <span class="lesson-order">1</span><div class="lesson-text-wrap">Dezvoltare personală</div>
+              <span class="lesson-grade">9</span><span class="lesson-grade">Bine</span><span class="lesson-grade">N</span>
+            </div></td></tr></tbody></table>
+        """.trimIndent()
+
+        val lesson = AgendaParser.parseLessons(html).single()
+
+        assertEquals(listOf(9), lesson.grades)
+        assertEquals(listOf(TextMark.BINE), lesson.textMarks) // «N» не оценка и не квалификатив: игнорируется
+    }
+
+    @Test
+    fun twoCardsOfOneLessonKeepTheTextMarkOfEither() {
+        val card = { mark: String ->
+            """<div class="lesson-card"><span class="lesson-order">1</span><div class="lesson-text-wrap">Educaţie fizică</div>$mark</div>"""
+        }
+        val html = """<table><tbody><tr><td data-date="2026-10-01">${card("")}${card("""<span class="lesson-grade">Bine</span>""")}</td></tr></tbody></table>"""
+
+        assertEquals(listOf(TextMark.BINE), AgendaParser.parseLessons(html).single().textMarks)
+    }
 }

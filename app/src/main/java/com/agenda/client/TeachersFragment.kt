@@ -51,11 +51,10 @@ class TeachersFragment : Fragment(R.layout.fragment_teachers) {
             }
         }
         render()
-        ScreenRefresh.listen(h) { render() }
+        ScreenRefresh.listen(h, viewLifecycleOwner) { render() }
     }
 
     override fun onDestroyView() {
-        host?.setStateListener(null)
         host = null
         super.onDestroyView()
     }

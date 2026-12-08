@@ -136,13 +136,12 @@ class AbsencesFragment : Fragment(R.layout.fragment_absences) {
             }
         }
         render()
-        ScreenRefresh.listen(h) { render() }
+        ScreenRefresh.listen(h, viewLifecycleOwner) { render() }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroyView() {
-        host?.setStateListener(null)
         host = null
         super.onDestroyView()
     }

@@ -63,4 +63,25 @@ class PortalJsonTest {
         assertNull(PortalJson.fromJson("{\"v\":1,\"lessons\":[{\"d\":1}]}")) // обязательных полей нет
         assertNull(PortalJson.fromJson("[]"))
     }
+
+    @Test
+    fun textMarksOfALessonSurviveAWriteAndRead() {
+        val extras = PortalExtras(
+            lessons = listOf(
+                Lesson("2026-10-01", 3, "10:00", "10:45", "Educaţie fizică", "", "", "", listOf(9), listOf(TextMark.FOARTE_BINE, TextMark.BINE))
+            )
+        )
+
+        assertEquals(extras, PortalJson.fromJson(PortalJson.toJson(extras)))
+    }
+
+    @Test
+    fun aFileFromAnOlderVersionWithoutTextMarksStillLoads() {
+        val json = "{\"v\":1,\"updatedAt\":1,\"lessons\":[{\"d\":\"2026-10-01\",\"o\":1,\"s\":\"Chimie\",\"g\":[9]}]}"
+
+        val lesson = PortalJson.fromJson(json)!!.lessons.single()
+
+        assertEquals(listOf(9), lesson.grades)
+        assertEquals(emptyList<TextMark>(), lesson.textMarks)
+    }
 }

@@ -185,4 +185,29 @@ class GradesParserTest {
 
         assertTrue(GradesParser.parse(html)[0].textMarks.isEmpty())
     }
+
+    // ---------- номера семестров и дата начала семестра (для слияния оценок) ----------
+
+    @Test
+    fun semesterNumbersComeFromTheTableIds() {
+        val html = table("report_table_sem1", "Alfa", row("Chimie", "9")) +
+            table("report_table_sem2", "Beta", row("Chimie", "8", n = 2))
+
+        assertEquals(mapOf("Alfa" to 1, "Beta" to 2), GradesParser.semesterNumbers(html))
+    }
+
+    @Test
+    fun beginSemesterDateIsReadFromTheHiddenField() {
+        val html = """<input type="hidden" id="P1_BEGIN_SEMESTER_DATE" value="11.01.2027">"""
+
+        assertEquals("2027-01-11", GradesParser.beginSemesterIso(html))
+        assertEquals(null, GradesParser.beginSemesterIso("<html></html>"))
+        assertEquals(null, GradesParser.beginSemesterIso("""<input id="P1_BEGIN_SEMESTER_DATE" value="не дата">"""))
+    }
+
+    @Test
+    fun anEmptyOrMissingTableStillParsesToAnEmptyListSoTheMergeCanTakeOver() {
+        assertTrue(GradesParser.parse("<html><body>нет таблицы</body></html>").isEmpty())
+        assertTrue(GradesParser.parse(table("report_table_sem1", "Semestrul I")).isEmpty())
+    }
 }

@@ -7,8 +7,8 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
-# Сам класс моста (внутренний класс MainActivity) помечен ещё и @Keep: два замка надёжнее одного
--keep class com.agenda.client.MainActivity$WebAppInterface { *; }
+# Сам класс моста (внутренний класс PortalWebEngine) помечен ещё и @Keep: два замка надёжнее одного
+-keep class com.agenda.client.PortalWebEngine$WebAppInterface { *; }
 -keep @androidx.annotation.Keep class * { *; }
 -keepclassmembers class * {
     @androidx.annotation.Keep <fields>;

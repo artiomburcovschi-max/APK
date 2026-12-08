@@ -14,7 +14,9 @@ data class Lesson(
     val room: String,
     val teacher: String,
     val homework: String,
-    val grades: List<Int>
+    val grades: List<Int>,
+    /** Текстовые оценки на уроке (Foarte bine, Bine...), если портал показывает слово вместо числа. */
+    val textMarks: List<TextMark> = emptyList()
 )
 
 /** Задание из блока «Sarcini de învățare»: date = день урока в календаре портала. */

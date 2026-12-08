@@ -100,4 +100,15 @@ class NavLogicTest {
         assertNull(NavLogic.backTarget(Section.HOME))
         for (s in Section.values()) if (s != Section.HOME) assertEquals("с ${s.key}", Section.HOME, NavLogic.backTarget(s))
     }
+
+    @Test
+    fun holidaysLiveInMoreAndOpenAsASubsection() {
+        assertTrue(Section.HOLIDAYS in NavLogic.MORE_ITEMS)
+        assertFalse(Section.HOLIDAYS.isRoot)
+        assertEquals("holidays", Section.HOLIDAYS.key)
+        assertEquals(Section.HOLIDAYS, NavLogic.fromKey("holidays"))
+        assertNull(NavLogic.fromOpenExtra("holidays")) // из виджета и уведомлений открываются только корневые экраны
+        assertEquals(Tab.MORE, NavLogic.highlightedTab(Section.HOLIDAYS, null))
+        assertEquals(Tab.HOME, NavLogic.highlightedTab(Section.HOLIDAYS, "home")) // открыто с «Главной» по подсказке
+    }
 }

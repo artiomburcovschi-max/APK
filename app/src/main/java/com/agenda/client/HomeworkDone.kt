@@ -2,13 +2,20 @@ package com.agenda.client
 
 import java.util.Locale
 
-
+/** Сколько заданий в блоке «Скоро» всего и сколько ещё не сделано. */
 data class HwProgress(val total: Int, val left: Int)
 
-
+/**
+ * Локальные отметки «Сделано» у домашних заданий (чистый Kotlin, без Android). Портал про них ничего не знает:
+ * отметки живут только на телефоне (см. HomeworkDoneStore), у каждого ребёнка свои.
+ *
+ * Задание узнаём по ключу «дата|предмет|хэш текста». Хэш берётся от текста без учёта регистра и лишних пробелов,
+ * поэтому отметка переживает перезагрузку данных, а если учитель изменил текст задания, это уже новое задание
+ * без отметки (выполненное по старому тексту нельзя считать выполненным по новому).
+ */
 object HomeworkDoneLogic {
 
-
+    /** Отметки старше этого срока (по дате задания) забываем: «Последние 14 дней» они уже не нужны. */
     const val KEEP_DAYS = 60
 
     private const val FNV_OFFSET = -3750763034362895579L // 0xcbf29ce484222325
@@ -19,7 +26,7 @@ object HomeworkDoneLogic {
 
     fun isDone(done: Set<String>, key: String): Boolean = key in done
 
-
+    /** Новый набор с отметкой или без неё; исходный не меняется. */
     fun with(done: Set<String>, key: String, isDone: Boolean): Set<String> =
         if (isDone) done + key else done - key
 
@@ -50,7 +57,7 @@ object HomeworkDoneLogic {
         return HwProgress(total, left)
     }
 
-
+    /** «Осталось сделать: 3 из 8», «Всё сделано» или null, если ближайших заданий нет. */
     fun progressLine(p: HwProgress): String? = when {
         p.total == 0 -> null
         p.left == 0 -> "Всё сделано"
@@ -59,7 +66,7 @@ object HomeworkDoneLogic {
 
     private fun normalize(s: String): String = s.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
 
-
+    /** FNV-1a, 64 бита, по UTF-8 нормализованного текста; 16 шестнадцатеричных знаков. Стабилен между запусками и версиями Java. */
     private fun textHash(text: String): String {
         var h = FNV_OFFSET
         for (b in normalize(text).toByteArray(Charsets.UTF_8)) {

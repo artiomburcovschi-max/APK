@@ -1,8 +1,8 @@
 {
-  "versionCode": 1600,
-  "versionName": "0.16.0",
-  "apkUrl": "https://github.com/artiomburcovschi-max/APK/releases/download/v0.16.0/WatchYourGrade.apk",
-  "sha256": "ead3b4ae5ee3cf1cda15df1c4815de8ad72b3004a2bc035ab05db4be9d68e6cd",
-  "sizeBytes": 2207300,
-  "notes": "Добавлена поддержка текстовых оценок (foarte bine, bine и др.) с возможностью учитывать их в среднем балле,добавлена кнопка копирования и отправки оценок,пофикшен двойной процентаж при обновлении,исправлено переключение <Домашки> и чек-инов на завтра после 14:25,добавлен фильтр пропусков в разделе <Пропуски>,обновления теперь скачиваются и устанавливаются прямо в приложении с проверкой SHA-256"
+  "versionCode": 1700,
+  "versionName": "0.17.0",
+  "apkUrl": "https://github.com/artiomburcovschi-max/APK/releases/download/v0.17.0/WatchYourGrade.apk",
+  "sha256": "e4423edfc71f2389911a1d3930a8598598d8435642544c694631fe78e710e69e",
+  "sizeBytes": 1944527,
+  "notes": "Ускорен вход и исправлены зависания загрузки, уменьшен размер APK, добавлен раздел <Каникулы и учебный год> в <Ещё> с напоминанием на <Главной>, а оценки теперь собираются со всех вкладок портала (Reușită, Agendă и Note recente)"
 }

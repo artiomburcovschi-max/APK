@@ -60,8 +60,11 @@ object AgendaParser {
             val subject = card.selectFirst(".lesson-text-wrap")?.cleanText().orEmpty()
             if (subject.isEmpty()) continue
             val times = card.select(".lesson-time span").map { it.cleanText() }
-            val grades = card.select(".lesson-grade").mapNotNull { it.cleanText().toIntOrNull() }
+            val gradeTexts = card.select(".lesson-grade").map { it.cleanText() }
+            val grades = gradeTexts.mapNotNull { it.toIntOrNull() }
                 .filter { it in GoalPlanner.MIN_GRADE..GoalPlanner.MAX_GRADE }
+            // Слово вместо числа (физкультура и др.): раньше такая оценка терялась, теперь идёт в textMarks
+            val textMarks = gradeTexts.filter { it.toIntOrNull() == null }.mapNotNull { TextMarks.parse(it) }
 
             result.add(
                 Lesson(
@@ -73,7 +76,8 @@ object AgendaParser {
                     room = card.selectFirst(".lesson-room")?.cleanText().orEmpty(),
                     teacher = card.selectFirst(".lesson-teacher")?.cleanText().orEmpty(),
                     homework = card.selectFirst(".lesson-homework")?.multilineText().orEmpty(),
-                    grades = grades
+                    grades = grades,
+                    textMarks = textMarks
                 )
             )
         }
@@ -88,7 +92,8 @@ object AgendaParser {
                 room = prev.room.ifEmpty { lesson.room },
                 teacher = prev.teacher.ifEmpty { lesson.teacher },
                 homework = prev.homework.ifEmpty { lesson.homework },
-                grades = if (prev.grades.isNotEmpty()) prev.grades else lesson.grades
+                grades = if (prev.grades.isNotEmpty()) prev.grades else lesson.grades,
+                textMarks = if (prev.textMarks.isNotEmpty()) prev.textMarks else lesson.textMarks
             )
         }
         return unique.values.sortedWith(compareBy({ it.date }, { it.order }))

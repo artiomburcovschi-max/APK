@@ -4,7 +4,7 @@ import android.graphics.Paint
 import android.view.View
 import android.widget.TextView
 
-
+/** Как выглядит выполненное задание: карточка приглушена, текст зачёркнут. Один вид для «Домашки» и главной. */
 object HwDoneStyle {
     const val DONE_ALPHA = 0.55f
 

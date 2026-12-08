@@ -89,13 +89,12 @@ class HomeworkFragment : Fragment(R.layout.fragment_homework) {
             }
         }
         render()
-        ScreenRefresh.listen(h) { render() }
+        ScreenRefresh.listen(h, viewLifecycleOwner) { render() }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroyView() {
-        host?.setStateListener(null)
         host = null
         super.onDestroyView()
     }

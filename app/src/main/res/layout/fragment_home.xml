@@ -79,6 +79,21 @@
                 app:trackThickness="12dp" />
         </LinearLayout>
 
+        <!-- Напоминание о каникулах: только когда они идут или начнутся через 14 дней и меньше. Нажатие открывает «Каникулы» -->
+        <TextView
+            android:id="@+id/tvHomeHoliday"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_note"
+            android:paddingStart="14dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="10dp"
+            android:textColor="@color/wyg_accent_text"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
         <!-- Что сейчас: урок или перемена. Нажатие открывает «Расписание» -->
         <androidx.cardview.widget.CardView
             android:id="@+id/cardHomeLive"

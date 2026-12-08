@@ -2,13 +2,24 @@ package com.agenda.client
 
 import java.util.Locale
 
-
+/**
+ * Ссылка на окно «Detalii lecție» одного урока, найденная в календаре портала.
+ *
+ * @property path путь с параметрами (без адреса сайта), например «/ords/r/agenda/main/calendar-info?p19_orar_id=...».
+ *   В нём контрольная сумма, привязанная к сеансу портала: ссылку нельзя хранить, только использовать сразу.
+ */
 data class LessonLink(val date: String, val order: Int, val subject: String, val teacher: String, val path: String)
 
-
+/**
+ * Поиск ссылок на «Detalii lecție» в HTML календаря. Чистая логика без Android и без jsoup,
+ * чтобы проверяться обычными тестами.
+ *
+ * В календаре каждый урок это `<a href="javascript:apex.theme42.dialog('...calendar-info?...',{...})">`,
+ * внутри которого лежит карточка `.lesson-card`. Адрес внутри кавычек записан JS-экранированием (\u002F вместо «/»).
+ */
 object LessonLinks {
 
-
+    /** Любая ссылка с нашего адреса должна начинаться так. Всё остальное отбрасываем. */
     const val PATH_PREFIX = "/ords/r/agenda/main/calendar-info?"
     const val HOST = "https://agenda.sime.md"
 
@@ -42,7 +53,12 @@ object LessonLinks {
         return result
     }
 
-
+    /**
+     * Какая ссылка относится к этому уроку. Сначала по дате и номеру. Портал иногда рисует одну и ту же карточку
+     * дважды (одинаковые коды): это один урок, дубликаты склеиваем. Если на номер приходятся разные карточки
+     * (замена, деление на группы), выбираем по предмету, потом по учителю. Если и так не однозначно, лучше
+     * не открывать ничего, чем показать окно другого урока.
+     */
     fun find(links: List<LessonLink>, date: String, order: Int, subject: String, teacher: String = ""): LessonLink? {
         var slot = links.filter { it.date == date && it.order == order }.distinctBy { idsOf(it.path) }
         if (slot.size <= 1) return slot.firstOrNull()
@@ -55,7 +71,10 @@ object LessonLinks {
     private fun idsOf(path: String): String =
         lessonIds.findAll(path).joinToString("&") { it.groupValues[1] + "=" + it.groupValues[2] }
 
-
+    /**
+     * Принимаем только путь внутри нашего портала: без адреса сайта, схемы, пробелов и кавычек.
+     * Так страница портала не сможет подсунуть приложению ссылку на чужой сервер.
+     */
     fun safePath(path: String): String? {
         val p = path.trim()
         if (!p.startsWith(PATH_PREFIX)) return null
@@ -75,9 +94,9 @@ object LessonLinks {
     private fun norm(s: String): String = s.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
 }
 
-
+/** Какой месяц показан в календаре и сколько раз листать до нужного. Месяцы в виде «yyyy-MM». */
 object CalendarMonths {
-
+    /** Сколько месяцев листать максимум: семестр короче, дальше искать нечего. */
     const val MAX_STEPS = 6
 
     private fun index(month: String): Int? {
@@ -87,7 +106,7 @@ object CalendarMonths {
         return if (m in 1..12) y * 12 + (m - 1) else null
     }
 
-
+    /** Положительное: листать вперёд, отрицательное: назад. null, если формат неверный. */
     fun stepsBetween(shown: String, target: String): Int? {
         val a = index(shown) ?: return null
         val b = index(target) ?: return null

@@ -67,7 +67,7 @@ class GradesFragment : Fragment(R.layout.fragment_grades) {
                 smooth.cancel() // следующее обновление начнёт полоску с нуля
             }
         }
-        h.setStateListener { render() }
+        h.observeState(viewLifecycleOwner) { render() }
         render()
     }
 
@@ -108,7 +108,6 @@ class GradesFragment : Fragment(R.layout.fragment_grades) {
         smoothBar?.cancel()
         smoothBar = null
         // Отписываемся, иначе Activity держит ссылку на мёртвый экран
-        host?.setStateListener(null)
         host = null
         super.onDestroyView()
     }

@@ -93,7 +93,7 @@ class DiaryFragment : Fragment(R.layout.fragment_diary) {
         render()
 
         // Когда обновление закончилось, в памяти могли появиться новые дни
-        ScreenRefresh.listen(h) { render() }
+        ScreenRefresh.listen(h, viewLifecycleOwner) { render() }
     }
 
     private fun move(step: Int, h: AppHost) {
@@ -108,7 +108,6 @@ class DiaryFragment : Fragment(R.layout.fragment_diary) {
     }
 
     override fun onDestroyView() {
-        host?.setStateListener(null)
         host = null
         super.onDestroyView()
     }

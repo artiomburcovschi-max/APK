@@ -10,14 +10,21 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 
-
+/**
+ * ScrollView, который не вырастает выше заданного предела: короткий текст занимает ровно свою высоту,
+ * длинный упирается в предел и прокручивается.
+ */
 class MaxHeightScrollView(context: Context, private val maxHeightPx: Int) : ScrollView(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(maxHeightPx, View.MeasureSpec.AT_MOST))
     }
 }
 
-
+/**
+ * Окно «Что нового». Текст не обрезается: список лежит в прокручиваемой области, которая занимает не больше
+ * WhatsNewLayout.MAX_HEIGHT_PERCENT высоты экрана, а заголовок и кнопка «Понятно» всегда на виду.
+ * Каждый пункт это абзац с маркером, длинные строки переносятся с отступом под маркер.
+ */
 object WhatsNewDialog {
 
     fun show(context: Context, versionName: String?, items: List<String>) {
@@ -43,6 +50,7 @@ object WhatsNewDialog {
             .show()
     }
 
+    /** Абзац на пункт с маркером; между пунктами пустая строка. */
     private fun bulletList(items: List<String>, gapPx: Int, color: Int): CharSequence {
         val builder = SpannableStringBuilder()
         for ((index, item) in items.withIndex()) {
