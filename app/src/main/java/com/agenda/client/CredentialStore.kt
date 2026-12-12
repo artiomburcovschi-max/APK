@@ -56,8 +56,12 @@ class CredentialStore(context: Context) {
             .putString("u", encrypt(user))
             .putString("p", encrypt(pass))
             .putString("t", type.key) // тип не секрет, шифровать незачем
+            .putLong("saved_at", System.currentTimeMillis()) // метка этого входа: по ней фоновая проверка узнаёт, что пароль ввели заново
             .apply()
     }
+
+    /** Когда сохранён нынешний вход (0: вход сделан в версии без метки). Меняется при каждом новом сохранении. */
+    fun savedAt(): Long = prefs.getLong("saved_at", 0L)
 
     /** Тип аккаунта. Если не записан (вход сделан в старой версии), то это родитель. */
     fun loadType(): AccountType = AccountType.fromKey(prefs.getString("t", null))

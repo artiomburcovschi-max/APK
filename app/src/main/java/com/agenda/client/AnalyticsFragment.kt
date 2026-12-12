@@ -15,17 +15,21 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.google.android.material.tabs.TabLayout
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Раздел «Аналитика»: две вкладки.
- *  «Обзор»: общий средний, средние по предметам и динамика.
+ * Раздел «Аналитика»: три вкладки.
+ *  «Обзор»: общий средний, средние по предметам и динамика (если у предмета есть теза, средний идёт уже с ней).
  *  «Цель»: что нужно получить по предмету, чтобы дойти до целевого среднего (экран в GoalTab).
+ *  «Сессия»: тезы по предметам: средний, теза, итог; тезу можно отметить или изменить, если портал её ещё не отдал.
  * Данные берём из кэша (там уже лежат оценки вместе с датами), в сеть не ходим.
- * Семестр выбирается один раз сверху и действует на обе вкладки.
+ * Семестр выбирается один раз сверху и действует на все вкладки.
  */
 class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
 
@@ -36,6 +40,7 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
     private var semesterIndex = 0
     private var tabIndex = 0
     private lateinit var goalTab: GoalTab
+    private lateinit var thesisStore: ThesisStore
     private var overallAnim: ValueAnimator? = null // счётчик общего среднего: гасим при уходе с экрана
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -45,7 +50,8 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
         includeTextMarks = TextMarksSettings.includeInAverage(requireContext())
         items = TextMarks.withMarks(Descriptors.marksOnly(all), includeTextMarks)
         descriptorItems = all.filter { Descriptors.isDescriptorSubject(it) }
-        goalTab = GoalTab(view, GoalStore(requireContext(), profile), ThesisStore(requireContext(), profile))
+        thesisStore = ThesisStore(requireContext(), profile)
+        goalTab = GoalTab(view, GoalStore(requireContext(), profile), thesisStore)
         setupTabs(view, savedInstanceState?.getInt(KEY_TAB) ?: 0)
         // семестры, в которых есть хотя бы одна оценка; по умолчанию показываем самый свежий
         semesters = items.filter { it.scores.isNotEmpty() }.map { it.semester }.distinct()
@@ -69,7 +75,7 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
 
     private fun setupTabs(root: View, initial: Int) {
         val tabs = root.findViewById<TabLayout>(R.id.tabs)
-        tabIndex = initial.coerceIn(0, 1)
+        tabIndex = initial.coerceIn(0, 2)
         showTab(root)
         // Сначала выбираем вкладку, и только потом вешаем слушатель: иначе выбор вызовет его сам
         tabs.getTabAt(tabIndex)?.select()
@@ -89,6 +95,8 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
             if (tabIndex == 0) View.VISIBLE else View.GONE
         root.findViewById<View>(R.id.goalContent).visibility =
             if (tabIndex == 1) View.VISIBLE else View.GONE
+        root.findViewById<View>(R.id.sessionContent).visibility =
+            if (tabIndex == 2) View.VISIBLE else View.GONE
     }
 
     private fun render(root: View) {
@@ -111,17 +119,20 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
             chartCard.visibility = View.GONE
             btnSemester.visibility = View.GONE
             goalTab.bind("", emptyList(), emptyList())
+            renderSession(root, "", emptyList())
             return
         }
 
         val semester = semesters[semesterIndex]
         val current = items.filter { it.semester == semester }
         goalTab.bind(semester, current, items)
+        renderSession(root, semester, current)
         tvSemester.text = semester.ifEmpty { "Семестр" }
         btnSemester.visibility = if (semesters.size > 1) View.VISIBLE else View.GONE
 
-        // общий и по предметам
-        val averages = Stats.subjectAverages(current)
+        // общий и по предметам; теза (с портала или введённая вручную) входит в итог предмета, а он в общий средний
+        val manual = thesisStore.all()
+        val averages = Stats.subjectAverages(current) { SessionLogic.thesisOf(it, manual)?.value }
         val overall = Stats.overall(averages)
         overallAnim?.cancel()
         if (overall == null) {
@@ -146,8 +157,9 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
         val dated = Stats.datedGrades(current)
         val skipped = Descriptors.note(Descriptors.namesOf(descriptorItems.filter { it.semester == semester }))
         val marksNote = if (includeTextMarks && current.any { it.textMarks.isNotEmpty() }) TextMarks.scaleNote() else null
+        val thesisNote = if (averages.any { it.thesis != null }) "В среднем учтены тезы: итог предмета это среднее между средним баллом и тезой." else null
         tvInfo.text = "Оценок с известной датой: ${dated.size} из $totalGrades" +
-            (skipped?.let { "\n$it" } ?: "") + (marksNote?.let { "\n$it" } ?: "")
+            (skipped?.let { "\n$it" } ?: "") + (marksNote?.let { "\n$it" } ?: "") + (thesisNote?.let { "\n$it" } ?: "")
 
         val trend = Stats.runningOverall(dated)
         if (trend.size >= 2) {
@@ -168,7 +180,8 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
             val row = inflater.inflate(R.layout.item_subject_avg, container, false)
             row.findViewById<TextView>(R.id.tvAvgName).text = avg.subject
             val value = SpannableStringBuilder(
-                String.format(Locale.US, "%.2f  ·  оценок: %d", avg.average, avg.count)
+                if (avg.thesis == null) String.format(Locale.US, "%.2f  ·  оценок: %d", avg.average, avg.count)
+                else String.format(Locale.US, "%.2f  ·  теза %d (без неё %.2f)  ·  оценок: %d", avg.average, avg.thesis, avg.rawAverage, avg.count)
             )
             val trend = Trend.of(current.firstOrNull { it.subject == avg.subject }?.scores.orEmpty())
             val arrow = Trend.arrow(trend.direction)
@@ -195,6 +208,55 @@ class AnalyticsFragment : Fragment(R.layout.fragment_analytics) {
             row.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(300).start()
             bar.postDelayed({ bar.setProgress(target, true) }, delay + 150)
         }
+    }
+
+    // ---------- вкладка «Сессия» ----------
+
+    /** Тезы по предметам выбранного семестра: средний, теза, итог. Нажатие на строку: выбрать или сменить тезу (если её не отдал портал). */
+    private fun renderSession(root: View, semester: String, current: List<SubjectGrades>) {
+        val summaryView = root.findViewById<TextView>(R.id.tvSessionSummary)
+        val hintView = root.findViewById<TextView>(R.id.tvSessionHint)
+        val container = root.findViewById<LinearLayout>(R.id.sessionContainer)
+        container.removeAllViews()
+
+        val rows = SessionLogic.rows(current, thesisStore.all())
+        summaryView.text = SessionLogic.summaryText(SessionLogic.summary(rows))
+        hintView.text = if (rows.isEmpty()) "" else
+            "Нажми на предмет, чтобы отметить тезу или изменить её. Оценка с портала (если он её отдаёт) главнее и не меняется. " +
+                "Введённая вручную хранится только на телефоне. Итог: среднее между средним баллом и тезой (вес тезы ${ThesisMath.WEIGHT_PERCENT}%)."
+
+        val inflater = LayoutInflater.from(requireContext())
+        for (row in rows) {
+            val view = inflater.inflate(R.layout.item_session_row, container, false)
+            view.findViewById<TextView>(R.id.tvSessionSubject).text = row.subject
+            view.findViewById<TextView>(R.id.tvSessionNumbers).text = SessionLogic.numbersLine(row)
+            val pill = view.findViewById<TextView>(R.id.tvSessionPill)
+            pill.text = SessionLogic.pillText(row.thesis)
+            if (row.thesis == null) {
+                UiStyle.outlinePill(pill, ContextCompat.getColor(requireContext(), R.color.wyg_text_secondary))
+            } else {
+                UiStyle.outlinePill(pill, GradeColors.forScore(requireContext(), row.thesis.value.toDouble()))
+            }
+            view.setOnClickListener { chooseThesis(root, semester, row) }
+            container.addView(view)
+        }
+    }
+
+    private fun chooseThesis(root: View, semester: String, row: SessionRow) {
+        if (row.thesis?.fromPortal == true) {
+            Toast.makeText(requireContext(), "Эту оценку выставил портал: изменить её здесь нельзя.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle("Теза: ${row.subject}")
+            .setSingleChoiceItems(SessionLogic.choiceLabels().toTypedArray(), SessionLogic.checkedIndex(row.thesis?.value)) { dialog, which ->
+                val value = SessionLogic.thesisFromChoice(which)
+                if (value == null) thesisStore.clear(semester, row.subject) else thesisStore.set(semester, row.subject, value)
+                dialog.dismiss()
+                render(root) // средние, «Цель» и «Сессия» пересчитываются по новой тезе
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     override fun onDestroyView() {

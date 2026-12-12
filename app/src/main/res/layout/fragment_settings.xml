@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Разделов много: на любом экране всё прокручивается, fillViewport растягивает содержимое, когда оно короче экрана -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:fillViewport="true">
+
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="16dp">
 
@@ -53,7 +59,7 @@
         android:textColor="@color/wyg_text_secondary"
         android:textSize="13sp" />
 
-    <!-- Уведомление «Урок сейчас» -->
+
     <LinearLayout
         android:id="@+id/notifySection"
         android:layout_width="match_parent"
@@ -87,7 +93,6 @@
             android:textSize="13sp" />
     </LinearLayout>
 
-    <!-- Уведомления о новых оценках и пропусках -->
     <LinearLayout
         android:id="@+id/gradeNotifySection"
         android:layout_width="match_parent"
@@ -116,12 +121,114 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="После обновления данных приложение покажет, например, «Математика: новая оценка 9» или «Обновление пропусков». Уведомление относится к тому ребёнку, чьи данные обновились, и открывает оценки. Данные не покидают телефон. Приложение проверяет портал, когда открыто или возвращается на экран, в фоне оно на портал не заходит. Содержимое на заблокированном экране скрыто."
+            android:text="После обновления данных приложение покажет, например, «Математика: новая оценка 9» или «Обновление пропусков». Уведомление относится к тому ребёнку, чьи данные обновились, и открывает оценки. Данные не покидают телефон. Приложение проверяет портал, когда открыто или возвращается на экран, и в фоне: примерно раз в 2 часа днём (с 7:00 до 23:00, ночью не проверяет), если есть интернет. В фоне проверяется тот ребёнок, который выбран в приложении. Если телефон ограничивает фоновую работу приложений, проверки могут идти реже. Раз в сутки заодно сообщим о новой версии приложения. Содержимое на заблокированном экране скрыто."
             android:textColor="@color/wyg_text_secondary"
             android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/tvBackgroundHelp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:text="Не приходят уведомления? Разрешить работу в фоне"
+            android:textColor="@color/wyg_primary"
+            android:textSize="14sp" />
     </LinearLayout>
 
-    <!-- Текстовые оценки (Foarte bine, Bine...) -->
+    <!-- Каникулы: подсказка на «Главной» (включена по умолчанию) и уведомление (выключено по умолчанию) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Каникулы"
+            android:textColor="@color/wyg_text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swHolidayHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="Подсказка о каникулах на Главной"
+            android:textColor="@color/wyg_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Карточка под «Урок сейчас»: показывается, когда каникулы идут или начнутся через 14 дней и меньше."
+            android:textColor="@color/wyg_text_secondary"
+            android:textSize="13sp" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swHolidayNotify"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:minHeight="48dp"
+            android:text="Уведомления о каникулах"
+            android:textColor="@color/wyg_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Одно напоминание про каждые каникулы, в 9:00. Даты берутся из учебного плана в приложении, данные не покидают телефон."
+            android:textColor="@color/wyg_text_secondary"
+            android:textSize="13sp" />
+
+        <RadioGroup
+            android:id="@+id/rgHolidayDays"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <RadioButton
+                android:id="@+id/rbHolidayDay0"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="В день начала каникул"
+                android:textColor="@color/wyg_text_primary" />
+
+            <RadioButton
+                android:id="@+id/rbHolidayDay1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="За 1 день"
+                android:textColor="@color/wyg_text_primary" />
+
+            <RadioButton
+                android:id="@+id/rbHolidayDay2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="За 2 дня"
+                android:textColor="@color/wyg_text_primary" />
+
+            <RadioButton
+                android:id="@+id/rbHolidayDay3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="За 3 дня"
+                android:textColor="@color/wyg_text_primary" />
+        </RadioGroup>
+    </LinearLayout>
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -149,7 +256,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="По некоторым предметам (физкультура и др.) стоят слова вместо чисел. По умолчанию они показываются значками и в средний не входят. Если включить, слова переводятся в баллы: Foarte bine = 10, Bine = 8, Suficient = 6, Insuficient / Rău = 5, и учитываются в среднем и целях на экране «Аналитика»."
+            android:text="По некоторым предметам (физкультура и др) стоят слова вместо чисел. По умолчанию они показываются значками и в средний не входят. Если включить, слова переводятся в баллы: Foarte bine = 10, Bine = 8, Suficient = 6,Rău = 5, и учитываются в среднем и целях на экране «Аналитика»."
             android:textColor="@color/wyg_text_secondary"
             android:textSize="13sp" />
     </LinearLayout>
@@ -180,42 +287,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Обычное обновление берёт только текущий месяц, а прошлые месяцы семестра уже лежат на телефоне. Полное заново загружает всю историю семестра: дольше, но нужно, если в прошлых месяцах что-то не сходится. Само оно делается раз в несколько дней."
-            android:textColor="@color/wyg_text_secondary"
-            android:textSize="13sp" />
-    </LinearLayout>
-
-    <!-- Анонимная статистика. Скрывается кодом, пока в StatsConfig не указан адрес сервера -->
-    <LinearLayout
-        android:id="@+id/statsSection"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:orientation="vertical">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Анонимная статистика"
-            android:textColor="@color/wyg_text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/swStats"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp"
-            android:text="Помогать улучшать приложение"
-            android:textColor="@color/wyg_text_primary" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Раз в сутки уходит один сигнал «приложение открыли»: номер версии и отметки новой недели и месяца. Ни имени, ни оценок, ни уроков, ни идентификатора устройства."
+            android:text="Обычное обновление берёт только текущий месяц, а прошлые месяцы семестра уже лежат в памяти на телефоне. Полное обновление заново загружает всю историю семестра: это дольше, но нужно, если в прошлых месяцах что-то не сходится. Само оно делается раз в несколько дней."
             android:textColor="@color/wyg_text_secondary"
             android:textSize="13sp" />
     </LinearLayout>
 </LinearLayout>
+
+</ScrollView>

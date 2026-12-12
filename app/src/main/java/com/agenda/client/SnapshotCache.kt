@@ -1,8 +1,6 @@
 package com.agenda.client
 
 import android.content.Context
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Кэш последнего удачного результата: список предметов (вместе с датами оценок) для мгновенного
@@ -28,46 +26,11 @@ class SnapshotCache(context: Context, profile: String = "") {
     }
 
     fun save(items: List<SubjectGrades>, now: Long) {
-        val array = JSONArray()
-        for (item in items) {
-            array.put(
-                JSONObject()
-                    .put("subject", item.subject)
-                    .put("scores", JSONArray(item.scores))
-                    .put("semester", item.semester)
-                    .put("media", item.media)
-                    .put("dates", JSONArray(item.dates.map { it ?: "" })) // "" = дата неизвестна
-                    .put("textMarks", JSONArray(item.textMarks.map { it.code }))
-            )
-        }
         // одной записью: время и данные не рассинхронизируются
-        prefs.edit().putString("data", array.toString()).putLong("success_at", now).apply()
+        prefs.edit().putString("data", SnapshotCodec.encode(items)).putLong("success_at", now).apply()
     }
 
-    fun load(): List<SubjectGrades> {
-        val raw = prefs.getString("data", null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            (0 until array.length()).map { i ->
-                val obj = array.getJSONObject(i)
-                val scoresJson = obj.getJSONArray("scores")
-                val datesJson = obj.optJSONArray("dates") // в старых кэшах поля нет
-                val marksJson = obj.optJSONArray("textMarks") // и этого поля в старых кэшах нет
-                SubjectGrades(
-                    subject = obj.getString("subject"),
-                    scores = (0 until scoresJson.length()).map { scoresJson.getInt(it) },
-                    semester = obj.optString("semester", ""),
-                    media = obj.optString("media", ""),
-                    dates = if (datesJson == null) emptyList()
-                    else (0 until datesJson.length()).map { datesJson.optString(it, "").ifEmpty { null } },
-                    textMarks = if (marksJson == null) emptyList()
-                    else (0 until marksJson.length()).mapNotNull { TextMark.fromCode(marksJson.optString(it, "")) }
-                )
-            }
-        } catch (e: Exception) {
-            emptyList() // повреждённый кэш лучше пустой, чем падение приложения
-        }
-    }
+    fun load(): List<SubjectGrades> = SnapshotCodec.decode(prefs.getString("data", null))
 
     companion object {
         const val PREFS_NAME = "snapshot"   // файл snapshot.xml (его же исключаем из бэкапа)

@@ -33,5 +33,15 @@ class ThesisStore(context: Context, profile: String = "") {
         prefs.edit().clear().apply()
     }
 
-    private fun key(semester: String, subject: String) = "$semester|$subject"
+    /** Все введённые тезы: ключ «семестр|предмет» (ThesisKeys.of) -> оценка. Нужны экранам, чтобы не спрашивать хранилище по предмету. */
+    fun all(): Map<String, Int> {
+        val result = LinkedHashMap<String, Int>()
+        for ((k, v) in prefs.all) {
+            val t = ThesisMath.normalize(v as? Int) ?: continue
+            result[k] = t
+        }
+        return result
+    }
+
+    private fun key(semester: String, subject: String) = ThesisKeys.of(semester, subject)
 }

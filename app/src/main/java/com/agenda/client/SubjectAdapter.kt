@@ -21,6 +21,9 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
     /** Учителя по предметам (ключ: нормализованное название, см. TeacherLookup). Задаётся экраном до submit(). */
     var teachers: Map<String, List<String>> = emptyMap()
 
+    /** Тезы, введённые вручную (ThesisStore.all): ключ «семестр|предмет». Теза с портала лежит в самом предмете. Задаётся экраном до submit(). */
+    var manualTheses: Map<String, Int> = emptyMap()
+
     /** Учитывать ли текстовые оценки в среднем (настройка). Задаётся экраном до submit(). */
     var includeTextMarks: Boolean = false
 
@@ -39,6 +42,7 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
         val tvScores: TextView = view.findViewById(R.id.tvScores)
         val tvDetails: TextView = view.findViewById(R.id.tvDetails)
         val llTextMarks: LinearLayout = view.findViewById(R.id.llTextMarks)
+        val tvThesis: TextView = view.findViewById(R.id.tvThesis)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -86,6 +90,7 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
         holder.tvAverage.text = subtitle
 
         bindTextMarks(holder, item.textMarks)
+        bindThesis(holder, item)
         holder.tvScores.visibility = View.VISIBLE // карточки переиспользуются: прошлый предмет мог её скрыть
 
         if (item.scores.isEmpty()) {
@@ -138,6 +143,18 @@ class SubjectAdapter : RecyclerView.Adapter<SubjectAdapter.VH>() {
                 holder.tvDetails.visibility = View.GONE
             }
         }
+    }
+
+    /** Бейдж «Теза: 9» в рамке цветом оценки: сразу отличается от обычных оценок. Нет тезы: скрыт (карточки переиспользуются). */
+    private fun bindThesis(holder: VH, item: SubjectGrades) {
+        val thesis = SessionLogic.thesisOf(item, manualTheses)
+        if (thesis == null) {
+            holder.tvThesis.visibility = View.GONE
+            return
+        }
+        holder.tvThesis.text = "Теза: ${thesis.value}"
+        UiStyle.outlinePill(holder.tvThesis, GradeColors.forScore(holder.itemView.context, thesis.value.toDouble()))
+        holder.tvThesis.visibility = View.VISIBLE
     }
 
     /** Текстовые оценки цветными «таблетками» по три в ряд: слова длинные, в одну строку они не помещаются. */

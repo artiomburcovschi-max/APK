@@ -48,6 +48,7 @@ class GradesFragment : Fragment(R.layout.fragment_grades) {
         fun render() {
             adapter.teachers = TeacherLookup.bySubject(h.extras.dosar)
             adapter.includeTextMarks = TextMarksSettings.includeInAverage(requireContext())
+            adapter.manualTheses = ThesisStore(requireContext(), ChildStore(requireContext()).profileKey()).all() // тезы, введённые вручную
             adapter.submit(h.grades)
             if (!enterPlayed && h.grades.isNotEmpty()) {
                 enterPlayed = true

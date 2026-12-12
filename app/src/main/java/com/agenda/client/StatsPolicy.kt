@@ -5,12 +5,12 @@ import java.util.GregorianCalendar
 import java.util.Locale
 import java.util.TimeZone
 
-/** Согласие на анонимную статистику. UNSET: ещё не спрашивали, ничего не отправляем. */
-enum class StatsConsent { UNSET, YES, NO }
-
-/** Что приложение помнит о статистике. Никаких идентификаторов: только согласие и даты последних отправок. */
+/**
+ * Что приложение помнит о статистике. Никаких идентификаторов: только даты последних отправок.
+ * Выбора «согласен или нет» больше нет: статистика работает всегда, пока в StatsConfig задан адрес сервера.
+ * Старое значение consent из SharedPreferences("stats") (в том числе отказ NO) не читается и при сохранении удаляется.
+ */
 data class StatsState(
-    val consent: StatsConsent = StatsConsent.UNSET,
     val lastDay: String = "",
     val lastWeek: String = "",
     val lastMonth: String = "",
@@ -48,9 +48,8 @@ object StatsPolicy {
     /** После неудачной попытки (нет сети, сервер недоступен) следующая не раньше чем через полчаса. */
     const val RETRY_INTERVAL_MS = 30 * 60 * 1000L
 
-    /** Пора ли отправлять сигнал. null означает «ничего не отправляем». */
+    /** Пора ли отправлять сигнал. null: сегодня уже сообщали или недавно пробовали. Согласия не спрашиваем: включено всегда. */
     fun nextPing(state: StatsState, version: String, nowMs: Long, zone: TimeZone): StatsPing? {
-        if (state.consent != StatsConsent.YES) return null
         if (state.lastDay == dayKey(nowMs, zone)) return null // сегодня уже сообщали
         val sinceAttempt = nowMs - state.lastAttemptMs
         if (sinceAttempt in 0 until RETRY_INTERVAL_MS) return null // недавно пробовали

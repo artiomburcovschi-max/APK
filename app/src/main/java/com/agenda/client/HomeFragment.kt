@@ -29,7 +29,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val progressHide: Button = root.findViewById(R.id.btnHomeProgressHide)
         val progressBar: LinearProgressIndicator = root.findViewById(R.id.homeProgressBar)
         val smooth = SmoothProgress(progressBar) // плавное движение полоски
-        val holiday: TextView = root.findViewById(R.id.tvHomeHoliday)
+        val holidayCard: View = root.findViewById(R.id.cardHomeHoliday)
+        val holidayTitle: TextView = root.findViewById(R.id.tvHomeHolidayTitle)
+        val holidayDetail: TextView = root.findViewById(R.id.tvHomeHolidayDetail)
+        val holidayHide: TextView = root.findViewById(R.id.tvHomeHolidayHide)
         val liveCard: View = root.findViewById(R.id.cardHomeLive)
         val liveTitle: TextView = root.findViewById(R.id.tvHomeLiveTitle)
         val countdown: TextView = root.findViewById(R.id.tvHomeCountdown)
@@ -72,7 +75,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         views.liveCard.setOnClickListener { h.openSection(Section.SCHEDULE) }
         views.allRecent.setOnClickListener { h.openSection(Section.RECENT) }
         views.allHw.setOnClickListener { h.openSection(Section.HOMEWORK) }
-        views.holiday.setOnClickListener { h.openSection(Section.HOLIDAYS) }
+        views.holidayCard.setOnClickListener { h.openSection(Section.HOLIDAYS) }
+        views.holidayHide.setOnClickListener { h.openSection(Section.SETTINGS) } // скрыть подсказку или включить напоминание можно там
 
         renderStatus()
         renderHoliday()
@@ -99,9 +103,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         super.onResume()
         handler.removeCallbacks(ticker)
         handler.post(ticker)
-        // пока экрана не было, данные могли обновиться, а день смениться
+        // пока экрана не было, данные могли обновиться, а день смениться; в «Настройках» могли скрыть подсказку о каникулах
         renderStatus()
         renderHomework()
+        renderHoliday()
     }
 
     override fun onPause() {
@@ -111,14 +116,22 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     // ---------- каникулы ----------
 
-    /** Короткая строка про каникулы (идут или скоро). Далеко, год не известен или всё позади: блок скрыт. */
+    /**
+     * Карточка про каникулы под «Урок сейчас» (идут или начнутся через 14 дней и меньше). Далеко, год не известен, всё позади
+     * или подсказка выключена в «Настройках»: карточки нет.
+     */
     private fun renderHoliday() {
         val views = ui ?: return
         val today = DiaryLogic.todayIso()
         renderedHintDate = today
-        val hint = SchoolYearLogic.homeHint(SchoolYearLogic.planFor(today), today)
-        views.holiday.text = hint.orEmpty()
-        views.holiday.visibility = if (hint == null) View.GONE else View.VISIBLE
+        val card = if (HolidaySettings.homeHintEnabled(requireContext())) SchoolYearLogic.homeCard(SchoolYearLogic.planFor(today), today) else null
+        if (card == null) {
+            views.holidayCard.visibility = View.GONE
+            return
+        }
+        views.holidayTitle.text = card.title
+        views.holidayDetail.text = card.detail
+        views.holidayCard.visibility = View.VISIBLE
     }
 
     // ---------- статус ----------

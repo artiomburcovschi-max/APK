@@ -7,8 +7,8 @@ plugins {
 
 // Переменные версии приложения перед блоком android
 val vMajor = 0
-val vMinor = 17
-val vPatch = 0
+val vMinor = 19
+val vPatch = 1
 
 android {
     namespace = "com.agenda.client"
@@ -81,6 +81,8 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.core.ktx)
+    // Фоновая проверка оценок раз в ~2 часа (BackgroundSync, BackgroundSyncWorker)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.material)
     testImplementation(libs.junit)
     // Настоящий org.json для локальных тестов: в android.jar его методы-заглушки падают с «not mocked»

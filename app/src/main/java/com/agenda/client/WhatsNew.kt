@@ -34,6 +34,21 @@ object WhatsNewLayout {
     fun maxBodyHeightPx(screenHeightPx: Int): Int = maxOf(1, screenHeightPx * MAX_HEIGHT_PERCENT / 100)
 }
 
+/**
+ * Отсчёт перед кнопкой «Понятно» в окне «Что нового» (чистый Kotlin): первые секунды окно нельзя закрыть,
+ * чтобы его не закрывали не читая.
+ */
+object WhatsNewCountdown {
+    const val DELAY_SECONDS = 3
+    const val BUTTON_TEXT = "Понятно"
+
+    /** Подпись кнопки, когда осталось secondsLeft секунд: «Понятно (3)»; на нуле и меньше обычная «Понятно». */
+    fun buttonLabel(secondsLeft: Int): String = if (secondsLeft > 0) "$BUTTON_TEXT ($secondsLeft)" else BUTTON_TEXT
+
+    /** Сколько целых секунд показывать при остатке в миллисекундах (округление вверх: 2999 мс это ещё «3»). */
+    fun secondsLeft(millisLeft: Long): Int = if (millisLeft <= 0) 0 else ((millisLeft + 999) / 1000).toInt()
+}
+
 /** Когда показывать «Что нового» после обновления приложения (чистый Kotlin). */
 object WhatsNewPolicy {
 

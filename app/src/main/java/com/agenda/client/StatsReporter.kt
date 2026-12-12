@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.util.Log
-import androidx.appcompat.app.AlertDialog
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -19,8 +18,8 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 /**
- * Настройки анонимной статистики. Пока PING_URL пустой, статистика полностью выключена:
- * ничего не отправляется, окно согласия и переключатель в «Настройках» не показываются.
+ * Настройки анонимной статистики. Пока PING_URL пустой, статистика полностью выключена: ничего не отправляется.
+ * Когда адрес задан, статистика работает всегда и для всех: отключить её в приложении нельзя.
  */
 object StatsConfig {
     /** Адрес Worker'а вида "https://agenda-stats.ИМЯ.workers.dev/ping". Подставить после развёртывания сервера. */
@@ -32,18 +31,13 @@ object StatsConfig {
     val enabled: Boolean get() = PING_URL.startsWith("https://")
 }
 
-/** Хранилище состояния статистики: согласие и даты последних отправок. Идентификаторов здесь нет и не будет. */
+/** Хранилище состояния статистики: даты последних отправок. Идентификаторов здесь нет и не будет. */
 class StatsStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("stats", Context.MODE_PRIVATE)
 
+    // Ключ "consent" старых версий (в том числе отказ NO) нарочно не читается: после обновления статистика работает у всех
     fun load(): StatsState {
-        val consent = try {
-            StatsConsent.valueOf(prefs.getString("consent", StatsConsent.UNSET.name) ?: StatsConsent.UNSET.name)
-        } catch (e: IllegalArgumentException) {
-            StatsConsent.UNSET
-        }
         return StatsState(
-            consent = consent,
             lastDay = prefs.getString("last_day", "").orEmpty(),
             lastWeek = prefs.getString("last_week", "").orEmpty(),
             lastMonth = prefs.getString("last_month", "").orEmpty(),
@@ -54,7 +48,7 @@ class StatsStore(context: Context) {
 
     fun save(state: StatsState) {
         prefs.edit()
-            .putString("consent", state.consent.name)
+            .remove("consent") // остаток старых версий: больше не нужен
             .putString("last_day", state.lastDay)
             .putString("last_week", state.lastWeek)
             .putString("last_month", state.lastMonth)
@@ -83,7 +77,7 @@ class StatsReporter private constructor(context: Context) {
         "?"
     }
 
-    /** Отправляет сигнал, если пора (согласие есть, сегодня ещё не отправляли, недавней неудачной попытки нет). */
+    /** Отправляет сигнал, если пора (сегодня ещё не отправляли, недавней неудачной попытки нет). Согласие не спрашивается. */
     fun pingIfDue() {
         if (!StatsConfig.enabled) return
         if (isDebuggable() && !StatsConfig.SEND_FROM_DEBUG) return
@@ -133,54 +127,14 @@ class StatsReporter private constructor(context: Context) {
 }
 
 /**
- * Следит за главным экраном: если пользователь вошёл (MainActivity на экране), то отправляет сигнал, а при первом
- * запуске один раз спрашивает согласие. Подключается в AgendaApp, поэтому MainActivity трогать не нужно.
+ * Следит за главным экраном: если MainActivity на экране, отправляет сигнал (не чаще раза в сутки, см. StatsPolicy).
+ * Статистика работает всегда (пока в StatsConfig задан адрес): ни окна с вопросом, ни переключателя в «Настройках» нет.
+ * Подключается в AgendaApp, поэтому MainActivity трогать не нужно.
  */
 class StatsLifecycle(private val app: Application) : Application.ActivityLifecycleCallbacks {
 
-    private var dialog: AlertDialog? = null
-
     override fun onActivityResumed(activity: Activity) {
-        if (activity !is MainActivity || !StatsConfig.enabled) return
-        when (StatsStore(app).load().consent) {
-            StatsConsent.YES -> StatsReporter.get(app).pingIfDue()
-            StatsConsent.UNSET -> askConsent(activity)
-            StatsConsent.NO -> Unit
-        }
-    }
-
-    private fun askConsent(activity: Activity) {
-        if (dialog?.isShowing == true || activity.isFinishing) return
-        dialog = AlertDialog.Builder(activity)
-            .setTitle("Анонимная статистика")
-            .setMessage(
-                "Хотите помочь улучшить приложение?\n\n" +
-                    "Если согласитесь, раз в сутки приложение отправит на сервер разработчика один анонимный сигнал " +
-                    "«приложение открыли»: номер версии и отметки «первый раз / новая неделя / новый месяц». " +
-                    "Так я вижу, сколько людей пользуются приложением.\n\n" +
-                    "Не отправляются: имя, логин, класс, школа, оценки, уроки, идентификатор устройства или аккаунта. " +
-                    "Сервер не записывает IP-адрес (как любой хостинг, Cloudflare видит его в момент передачи).\n\n" +
-                    "Передумать можно в любой момент: «Настройки» → «Анонимная статистика»."
-            )
-            .setCancelable(false)
-            .setPositiveButton("Включить") { _, _ ->
-                val store = StatsStore(app)
-                store.save(store.load().copy(consent = StatsConsent.YES))
-                StatsReporter.get(app).pingIfDue()
-            }
-            .setNegativeButton("Не надо") { _, _ ->
-                val store = StatsStore(app)
-                store.save(store.load().copy(consent = StatsConsent.NO))
-            }
-            .show()
-    }
-
-    override fun onActivityDestroyed(activity: Activity) {
-        if (activity is MainActivity) {
-            // Поворот экрана или выход: окно закрываем, при следующем показе MainActivity спросим снова
-            dialog?.dismiss()
-            dialog = null
-        }
+        if (activity is MainActivity) StatsReporter.get(app).pingIfDue() // сам проверит StatsConfig.enabled и «не чаще раза в сутки»
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
@@ -188,4 +142,5 @@ class StatsLifecycle(private val app: Application) : Application.ActivityLifecyc
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivityStopped(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+    override fun onActivityDestroyed(activity: Activity) = Unit
 }

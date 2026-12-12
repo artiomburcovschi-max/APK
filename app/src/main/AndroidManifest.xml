@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Фоновая проверка оценок (WorkManager): ограничение «только с интернетом» следит за состоянием сети -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Установка скачанного обновления: без этого разрешения система не запустит установщик из приложения -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

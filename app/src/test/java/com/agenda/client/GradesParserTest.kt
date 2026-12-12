@@ -210,4 +210,50 @@ class GradesParserTest {
         assertTrue(GradesParser.parse("<html><body>нет таблицы</body></html>").isEmpty())
         assertTrue(GradesParser.parse(table("report_table_sem1", "Semestrul I")).isEmpty())
     }
+
+    // ---------- теза: колонка TEZA1 / TEZA2 с живого портала ----------
+
+    @Test
+    fun theThesisIsReadFromTheTeza1Column() {
+        val html = table("report_table_sem1", "Semestrul I", row("Chimie", "9, 10", teza = "9", media = "9.5"))
+
+        val subject = GradesParser.parse(html).single()
+
+        assertEquals(9, subject.thesis)
+        assertEquals(listOf(9, 10), subject.scores) // оценки не задеты
+        assertEquals("9.5", subject.media)
+    }
+
+    @Test
+    fun theSecondSemesterThesisComesFromTeza2() {
+        val html = table("report_table_sem2", "Semestrul II", row("Fizica", "8", teza = "10", n = 2))
+
+        assertEquals(10, GradesParser.parse(html).single().thesis)
+    }
+
+    @Test
+    fun anEmptyTezaCellMeansNoThesis() {
+        val html = table("report_table_sem1", "Semestrul I", row("Chimie", "9, 10", teza = ""))
+
+        assertEquals(null, GradesParser.parse(html).single().thesis)
+    }
+
+    @Test
+    fun theTezaColumnIsNotAnUnknownHeader() {
+        val html = table("report_table_sem1", "Semestrul I", row("Chimie", "9", teza = "9")) +
+            table("report_table_sem2", "Semestrul II", row("Fizica", "8", teza = "10", n = 2))
+
+        assertEquals(emptyList<String>(), GradesParser.unknownHeaders(html))
+    }
+
+    @Test
+    fun aColumnThatOnlyContainsTezaIsNotTheThesisAndIsReportedAsUnknown() {
+        // искать надо по префиксу: чужая колонка «...TEZA...» посередине имени тезой не считается
+        val html = """<table id="report_table_sem1" aria-label="Semestrul I"><tbody><tr>
+            <td headers="DISCIPLINA">Chimie</td><td headers="LISTA_EVALUATION1">9</td>
+            <td headers="MEDIA_TEZA1">7</td></tr></tbody></table>"""
+
+        assertEquals(null, GradesParser.parse(html).single().thesis)
+        assertEquals(listOf("MEDIA_TEZA1"), GradesParser.unknownHeaders(html))
+    }
 }

@@ -27,12 +27,26 @@ class UpdatePolicyTest {
     }
 
     @Test
-    fun afterSuccessWaitsSixHours() {
-        val success = now - 5 * hour - 59 * minute
+    fun afterSuccessWaitsTwoHours() {
+        val success = now - 1 * hour - 59 * minute
         assertFalse(UpdatePolicy.shouldCheck(success, success, now))
 
-        val later = now - 6 * hour
+        val later = now - 2 * hour
         assertTrue(UpdatePolicy.shouldCheck(later, later, now))
+    }
+
+    @Test
+    fun aSuccessThreeHoursAgoIsNoLongerFreshEnough() {
+        // с прежними 6 часами эта проверка ждала бы ещё три часа
+        assertTrue(UpdatePolicy.shouldCheck(now - 3 * hour, now - 3 * hour, now))
+        assertTrue(UpdatePolicy.shouldCheck(now - 5 * hour - 59 * minute, now - 5 * hour - 59 * minute, now))
+    }
+
+    @Test
+    fun theRetryIntervalAfterAFailureIsStillTenMinutes() {
+        // успех давно, неудачная попытка 9 минут назад: ждём; 10 минут: пробуем
+        assertFalse(UpdatePolicy.shouldCheck(now - 5 * hour, now - 9 * minute, now))
+        assertTrue(UpdatePolicy.shouldCheck(now - 5 * hour, now - 10 * minute, now))
     }
 
     /** Главная регрессия: раньше сбой сети блокировал проверку на сутки, и свежая версия не появлялась. */
@@ -60,7 +74,7 @@ class UpdatePolicyTest {
 
     @Test
     fun defaultsAreSane() {
-        assertEquals(6 * 60 * 60 * 1000L, UpdatePolicy.CHECK_INTERVAL_MS)
+        assertEquals(2 * 60 * 60 * 1000L, UpdatePolicy.CHECK_INTERVAL_MS)
         assertEquals(10 * 60 * 1000L, UpdatePolicy.RETRY_INTERVAL_MS)
     }
 

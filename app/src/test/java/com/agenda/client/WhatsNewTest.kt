@@ -108,4 +108,25 @@ class WhatsNewTest {
         assertEquals(1300, WhatsNewPolicy.nextSeen(1200, 1300))
         assertEquals(1300, WhatsNewPolicy.nextSeen(1300, 0))
     }
+
+    @Test
+    fun theButtonCountsDownFromThreeAndThenReturnsToTheUsualText() {
+        assertEquals(3, WhatsNewCountdown.DELAY_SECONDS)
+        assertEquals("Понятно (3)", WhatsNewCountdown.buttonLabel(3))
+        assertEquals("Понятно (2)", WhatsNewCountdown.buttonLabel(2))
+        assertEquals("Понятно (1)", WhatsNewCountdown.buttonLabel(1))
+        assertEquals("Понятно", WhatsNewCountdown.buttonLabel(0))
+        assertEquals("Понятно", WhatsNewCountdown.buttonLabel(-1))
+    }
+
+    @Test
+    fun secondsAreRoundedUpSoTheFirstTickStillShowsThree() {
+        assertEquals(3, WhatsNewCountdown.secondsLeft(3000))
+        assertEquals(3, WhatsNewCountdown.secondsLeft(2999))
+        assertEquals(3, WhatsNewCountdown.secondsLeft(2001))
+        assertEquals(2, WhatsNewCountdown.secondsLeft(2000))
+        assertEquals(1, WhatsNewCountdown.secondsLeft(1))
+        assertEquals(0, WhatsNewCountdown.secondsLeft(0))
+        assertEquals(0, WhatsNewCountdown.secondsLeft(-50))
+    }
 }

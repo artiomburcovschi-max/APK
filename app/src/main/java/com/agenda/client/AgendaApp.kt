@@ -9,6 +9,8 @@ class AgendaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ThemeSettings.apply(ThemeSettings.load(this))
+        // После обновления приложения прежняя пауза HTTP (сутки или неделя) не нужна: новый код могли исправить
+        HttpModeStore(this).resetPauseIfAppUpdated()
         // Анонимная статистика: сама ничего не делает, пока в StatsConfig не указан адрес сервера
         registerActivityLifecycleCallbacks(StatsLifecycle(this))
         // Каждый выход приложения на экран заново показывает уведомление «Урок сейчас» и ставит будильник:

@@ -19,8 +19,9 @@ import androidx.core.app.NotificationManagerCompat
  *
  * Уведомление относится к тому ребёнку, чьи данные только что обновились (выбранному в приложении): у каждого
  * ребёнка своё уведомление (тег = профиль), и если детей несколько, имя стоит в строке под заголовком.
- * Проверка идёт только когда приложение само обновляет данные (открыто или вернулось на экран): в фоне оно
- * на портал не заходит, потому что вход идёт через страницу портала в WebView.
+ * Проверка идёт, когда приложение само обновляет данные (открыто или вернулось на экран), и в фоне: раз в ~2 часа
+ * днём, быстрым HTTP-путём без WebView (BackgroundSync, BackgroundSyncWorker). Фоновая задача стоит, пока переключатель включён.
+ * В фоне проверяется тот ребёнок, который выбран в приложении.
  */
 object GradeNotifier {
     private const val CHANNEL_ID = "grade_alerts"
@@ -34,10 +35,18 @@ object GradeNotifier {
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
-    /** Включить или выключить. Выключая, заодно убираем уже показанные уведомления. */
+    /**
+     * Включить или выключить. Включая, ставим фоновую проверку (одна уникальная периодическая задача);
+     * выключая, снимаем её и заодно убираем уже показанные уведомления.
+     */
     fun setEnabled(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, on).apply()
-        if (!on) cancelAll(context)
+        if (on) {
+            BackgroundSync.schedule(context, replace = true)
+        } else {
+            BackgroundSync.cancel(context)
+            cancelAll(context)
+        }
     }
 
     /**

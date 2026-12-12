@@ -49,6 +49,11 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Цель" />
+
+        <com.google.android.material.tabs.TabItem
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Сессия" />
     </com.google.android.material.tabs.TabLayout>
 
     <ScrollView
@@ -79,7 +84,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="общий средний балл (среднее из средних по предметам)"
+                    android:text="общий средний балл "
                     android:textColor="@color/wyg_text_secondary"
                     android:textSize="13sp" />
 
@@ -145,7 +150,7 @@
                     android:id="@+id/tvGoalIntro"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Поставь цель для предмета или для общего среднего: покажу, какие оценки нужны, чтобы её достичь, и насколько это реально."
+                    android:text="Поставь цель для предмета или для общего среднего:анализ покажет какие оценки нужны, чтобы её достичь, и насколько это реально."
                     android:textColor="@color/wyg_text_secondary"
                     android:textSize="14sp" />
 
@@ -354,7 +359,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Нажимай на текущие оценки и выбери оценку за тезу (сессию): покажу, как изменятся итог по предмету и общий средний. Настоящие оценки не меняются."
+                            android:text="Нажимай на текущие оценки и выбери оценку за сессию:анализ покажет как изменятся итог по предмету и общий средний. Настоящие оценки не меняются."
                             android:textColor="@color/wyg_text_secondary"
                             android:textSize="13sp" />
 
@@ -413,7 +418,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="8dp"
-                                android:text="Оценка за тезу (сессию)"
+                                android:text="Оценка за сессию"
                                 android:textColor="@color/wyg_text_primary"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -429,7 +434,7 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Итог с тезой: среднее между средним баллом и оценкой за тезу. Выбранная теза учитывается и в цели выше."
+                                android:text="Итог с сессией: среднее между средним баллом и оценкой за тезу. Выбранная сессия учитывается и в цели выше."
                                 android:textColor="@color/wyg_text_secondary"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -462,6 +467,42 @@
                             android:visibility="gone" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+
+            <!-- Вкладка «Сессия»: тезы по предметам, средний и итог -->
+            <LinearLayout
+                android:id="@+id/sessionContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvSessionSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_note"
+                    android:lineSpacingExtra="3dp"
+                    android:padding="14dp"
+                    android:textColor="@color/wyg_accent_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSessionHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="12dp"
+                    android:textColor="@color/wyg_text_secondary"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:id="@+id/sessionContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
             </LinearLayout>
         </FrameLayout>
     </ScrollView>

@@ -28,7 +28,9 @@ class SyncResult(
     val extras: PortalExtras?,
     val grades: List<SubjectGrades> = emptyList(),
     val status: String = "",
-    val hasNew: Boolean = false
+    val hasNew: Boolean = false,
+    /** В HTML нашлась таблица Reușită (нужно оркестратору, чтобы понять, отдаёт ли портал её по HTTP). */
+    val tableFound: Boolean = false
 )
 
 /**
@@ -72,7 +74,13 @@ class PortalDataSync(
     }
 
     /** Основная страница (текущий месяц, оценки, ДЗ, досье, пропуски). onStage сообщает этапы READING и SAVING для полоски. */
-    fun processMain(html: String, refreshSteps: Int, onStage: (RefreshStage) -> Unit): SyncResult {
+    fun processMain(
+        html: String,
+        refreshSteps: Int,
+        onStage: (RefreshStage) -> Unit,
+        calendarLessons: List<Lesson>? = null,
+        historyFull: Boolean = false
+    ): SyncResult {
         Log.d(tag, "HTML успешно получен в Kotlin. Размер: ${html.length} символов")
         onStage(RefreshStage.READING)
 
@@ -95,7 +103,7 @@ class PortalDataSync(
         pendingAbsenceChange = null
         parsedLessonCount = 0
         val extras = try {
-            updateExtras(html, refreshSteps)
+            updateExtras(html, refreshSteps, calendarLessons, historyFull)
         } catch (e: Exception) {
             Log.e(tag, "Дополнительные данные страницы не разобрались: ${e.message}")
             null
@@ -103,6 +111,8 @@ class PortalDataSync(
 
         // 1. Чистая логика: HTML -> список предметов (без Android-зависимостей)
         val table = GradesParser.parse(html)
+        // Журнал колонок таблицы: когда портал начнёт отдавать тезу, её точное имя сразу видно в логе (один раз на набор)
+        headerLog.messageFor(GradesParser.unknownHeaders(html), table.any { it.thesis != null })?.let { Log.d(tag, it) }
         val pageRecent = RecentEvalParser.parse(html)
         val lessons = extras?.lessons ?: extrasStore.load().lessons
 
@@ -112,7 +122,7 @@ class PortalDataSync(
         if (table.isEmpty() && parsedLessonCount == 0 && pageRecent.isEmpty()) {
             // Страница ничего не отдала (не догрузилась): стёртую историю уроков за «свежие данные» не выдаём
             Log.d(tag, "Таблицы report_table_sem* не найдены, календарь и «Note recente» пусты.")
-            return SyncResult(SyncKind.NO_TABLE, childrenUpdated, extras)
+            return SyncResult(SyncKind.NO_TABLE, childrenUpdated, extras, tableFound = false)
         } else {
             val bounds = SemesterBounds.build(DiaryLogic.todayIso(), GradesParser.beginSemesterIso(html))
             val merged = GradesMerge.merge(table, lessons, pageRecent, bounds, GradesParser.semesterNumbers(html))
@@ -130,7 +140,7 @@ class PortalDataSync(
 
         if (result.isEmpty()) {
             Log.d(tag, "Оценок нет ни в Reușită, ни в Agendă, ни в «Note recente».")
-            return SyncResult(SyncKind.NO_TABLE, childrenUpdated, extras)
+            return SyncResult(SyncKind.NO_TABLE, childrenUpdated, extras, tableFound = table.isNotEmpty())
         }
 
         onStage(RefreshStage.SAVING)
@@ -161,7 +171,7 @@ class PortalDataSync(
             else -> describeChanges(report.changes)
         }
         val hasNew = report?.changes?.any { it.type == ChangeType.ADDED } == true
-        return SyncResult(SyncKind.DONE, childrenUpdated, extras, display, "Обновлено в $time · $details", hasNew)
+        return SyncResult(SyncKind.DONE, childrenUpdated, extras, display, "Обновлено в $time · $details", hasNew, tableFound = table.isNotEmpty())
     }
 
     /** Собирает и показывает уведомление об оценках и пропусках выбранного ребёнка. Не должно ронять обновление. */
@@ -179,7 +189,7 @@ class PortalDataSync(
         }
     }
 
-    private fun updateExtras(html: String, refreshSteps: Int): PortalExtras {
+    private fun updateExtras(html: String, refreshSteps: Int, calendarLessons: List<Lesson>?, historyFull: Boolean): PortalExtras {
         fun <T> safe(name: String, block: () -> T): T? = try {
             block()
         } catch (e: Exception) {
@@ -188,7 +198,8 @@ class PortalDataSync(
         }
 
         val parsed = ParsedPortal(
-            lessons = safe("уроки") { AgendaParser.parseLessons(html) }.orEmpty(),
+            // Быстрый HTTP-путь присылает уроки из календаря готовыми (в HTML главной календаря ещё нет, его рисует скрипт)
+            lessons = ApexProtocol.combineLessons(calendarLessons, safe("уроки") { AgendaParser.parseLessons(html) }.orEmpty()),
             homework = safe("ДЗ") { AgendaParser.parseHomework(html) }.orEmpty(),
             dosar = safe("досье") { DosarParser.parse(html) },
             absences = safe("пропуски") { AbsenceParser.parse(html) }
@@ -198,7 +209,7 @@ class PortalDataSync(
         val merged = PortalMerge.merge(previous, parsed, System.currentTimeMillis())
         pendingAbsenceChange = GradeAlertPlanner.absenceChange(previous.absences, merged.absences)
         extrasStore.save(merged)
-        if (refreshSteps >= RefreshHistory.FULL_STEPS) extrasStore.markHistoryFull(System.currentTimeMillis())
+        if (refreshSteps >= RefreshHistory.FULL_STEPS || historyFull) extrasStore.markHistoryFull(System.currentTimeMillis())
         Log.d(
             tag,
             "Страница: уроков ${parsed.lessons.size}, ДЗ ${parsed.homework.size}, " +
@@ -224,3 +235,6 @@ class PortalDataSync(
         return if (parts.isEmpty()) "новых оценок нет" else parts.joinToString(" · ")
     }
 }
+
+/** Журнал неизвестных колонок таблицы Reușită: один на процесс, чтобы сообщение не повторялось на каждом обновлении. */
+private val headerLog = UnknownHeaderLog()

@@ -1,16 +1,27 @@
 package com.agenda.client
 
-data class SubjectAverage(val subject: String, val average: Double, val count: Int)
+/**
+ * average: средний балл предмета; если есть теза, то уже ИТОГ с ней (ThesisMath.finalGrade), а rawAverage это средний без неё.
+ * thesis: оценка за тезу, учтённая в average, или null.
+ */
+data class SubjectAverage(val subject: String, val average: Double, val count: Int, val thesis: Int? = null, val rawAverage: Double = average)
 data class DatedGrade(val date: String, val subject: String, val score: Int)
 data class TrendPoint(val date: String, val value: Double)
 
 /** Чистая логика аналитики (без Android): средние и динамика. */
 object Stats {
 
-    /** Среднее по каждому предмету (предметы без оценок пропускаем). */
-    fun subjectAverages(items: List<SubjectGrades>): List<SubjectAverage> =
-        items.filter { it.scores.isNotEmpty() }
-            .map { SubjectAverage(it.subject, it.scores.average(), it.scores.size) }
+    /**
+     * Среднее по каждому предмету (предметы без оценок пропускаем).
+     * thesisOf: оценка за тезу предмета (с портала или введённая вручную) или null. С тезой в average идёт итог
+     * по ThesisMath.finalGrade, а средний без неё остаётся в rawAverage.
+     */
+    fun subjectAverages(items: List<SubjectGrades>, thesisOf: (SubjectGrades) -> Int? = { null }): List<SubjectAverage> =
+        items.filter { it.scores.isNotEmpty() }.map {
+            val raw = it.scores.average()
+            val thesis = ThesisMath.normalize(thesisOf(it))
+            SubjectAverage(it.subject, ThesisMath.finalGrade(raw, thesis), it.scores.size, thesis, raw)
+        }
 
     /**
      * Общий средний балл = среднее из средних по предметам: каждый предмет весит одинаково,

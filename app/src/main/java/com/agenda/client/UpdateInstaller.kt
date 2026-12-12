@@ -37,6 +37,10 @@ class UpdateInstaller(private val activity: AppCompatActivity, private val clien
     private var message: TextView? = null
     private var bar: LinearProgressIndicator? = null
 
+    // Окно «зачем разрешение» и обновление, которое продолжится само, когда человек вернётся из системных настроек
+    private var permissionDialog: AlertDialog? = null
+    private var pendingAfterPermission: UpdateInfo? = null
+
     @Volatile private var call: Call? = null
     @Volatile private var cancelled = false
     private var running = false
@@ -54,10 +58,59 @@ class UpdateInstaller(private val activity: AppCompatActivity, private val clien
             openBrowser(info.apkUrl)
             return
         }
+        // Разрешения на установку ещё нет: не бросаем человека в системные настройки без объяснений, сначала говорим, зачем оно
+        if (!canInstallPackages()) {
+            showPermissionDialog(info)
+            return
+        }
         running = true
         cancelled = false
         showDialog(info)
         Thread { download(info) }.start()
+    }
+
+    /** Вызывается, когда приложение снова на экране: если человек ходил в настройки за разрешением, обновление продолжается само. */
+    fun onHostResumed() {
+        val info = pendingAfterPermission ?: return
+        pendingAfterPermission = null
+        if (canInstallPackages()) start(info) // разрешили: сразу скачиваем, повторно нажимать не нужно
+    }
+
+    /** До Android 8 разрешение на установку одно на весь телефон («Неизвестные источники»), у приложения отдельного нет. */
+    private fun canInstallPackages(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.packageManager.canRequestPackageInstalls()
+
+    private fun showPermissionDialog(info: UpdateInfo) {
+        if (permissionDialog?.isShowing == true || activity.isFinishing) return
+        permissionDialog = MaterialAlertDialogBuilder(activity)
+            .setTitle("Разрешить установку обновлений?")
+            .setMessage(
+                "Чтобы обновлять приложение в один тап, без браузера, Android один раз просит разрешить " +
+                    "WatchYourGrade устанавливать обновления.\n\n" +
+                    "Нажми «Разрешить»: откроются настройки, включи там переключатель и вернись назад. " +
+                    "Скачивание начнётся само.\n\n" +
+                    "Не хочешь давать разрешение? Скачай файл через браузер и установи его вручную."
+            )
+            .setPositiveButton("Разрешить") { _, _ ->
+                pendingAfterPermission = info
+                openInstallPermissionSettings()
+            }
+            .setNegativeButton("Скачать в браузере") { _, _ -> openBrowser(info.apkUrl) }
+            .create()
+        permissionDialog?.show()
+    }
+
+    /** Страница «Установка неизвестных приложений» именно для WatchYourGrade. */
+    private fun openInstallPermissionSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            activity.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName))
+            )
+        } catch (e: ActivityNotFoundException) {
+            pendingAfterPermission = null
+            Toast.makeText(activity, "Открой настройки телефона и разреши установку из этого приложения", Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Вызывается при закрытии экрана: обрывает скачивание и убирает окно, чтобы Activity не текла. */
@@ -66,6 +119,9 @@ class UpdateInstaller(private val activity: AppCompatActivity, private val clien
         call?.cancel()
         dialog?.dismiss()
         dialog = null
+        permissionDialog?.dismiss()
+        permissionDialog = null
+        pendingAfterPermission = null
         running = false
     }
 
@@ -222,13 +278,7 @@ class UpdateInstaller(private val activity: AppCompatActivity, private val clien
     /** true: системная установка запущена. false: нужно разрешение «Установка неизвестных приложений», открыли настройки. */
     private fun launchInstaller(file: File): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
-            try {
-                activity.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName))
-                )
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(activity, "Открой настройки телефона и разреши установку из этого приложения", Toast.LENGTH_LONG).show()
-            }
+            openInstallPermissionSettings()
             return false
         }
         return try {

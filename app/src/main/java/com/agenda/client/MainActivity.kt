@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity(), AppHost {
 
     // Движок портала (скрытый WebView, скрипт входа, мост, сторож) и разбор прочитанной страницы
     private lateinit var engine: PortalWebEngine
+    private lateinit var refresher: PortalRefresher // быстрый HTTP-путь, а при его сбое WebView (engine)
     private lateinit var sync: PortalDataSync
 
     // Сколько прошлых месяцев листает текущее обновление (читает и поток моста, поэтому @Volatile)
@@ -73,7 +74,7 @@ class MainActivity : AppCompatActivity(), AppHost {
     // Подписчики на изменение состояния: экраны подписываются через observeState и отписываются сами
     private val stateListeners = StateListeners()
 
-    private val detailsLoader by lazy { LessonDetailsLoader(engine.pageAccess, storage = detailsStore) }
+    private val detailsLoader by lazy { LessonDetailsLoader(refresher.pageAccess, storage = detailsStore) }
 
     // Какой экран сейчас открыт (его запоминает метка фрагмента, поэтому поворот экрана ничего не теряет)
     private var currentSection = NavLogic.START
@@ -108,7 +109,8 @@ class MainActivity : AppCompatActivity(), AppHost {
 
     override fun onDestroy() {
         if (::installer.isInitialized) installer.cancel() // окно скачивания не должно пережить Activity
-        if (::engine.isInitialized) engine.destroy()      // отложенные задачи движка не должны сработать позже
+        if (::refresher.isInitialized) refresher.destroy() // HTTP-поток и его запросы
+        if (::engine.isInitialized) engine.destroy()       // отложенные задачи движка не должны сработать позже
         super.onDestroy()
     }
 
@@ -188,6 +190,9 @@ class MainActivity : AppCompatActivity(), AppHost {
             finish()
             return
         }
+        // Вход есть: если уведомления включены, фоновая проверка должна стоять (после выхода из аккаунта её снимает performLogout)
+        BackgroundSync.ensure(this)
+        HolidayNotifyScheduler.ensure(this) // напоминание о каникулах (если включено) пересчитывается при каждом запуске
         // Данные каждого ребёнка лежат в своих файлах: открываем хранилища выбранного ребёнка
         childStore = ChildStore(this)
         val profile = childStore.profileKey()
@@ -207,6 +212,7 @@ class MainActivity : AppCompatActivity(), AppHost {
 
         sync = PortalDataSync(this, repo, cache, extrasStore, childStore)
         engine = PortalWebEngine(webView, engineHost)
+        refresher = PortalRefresher(this, engine, client, engineHost)
 
         setupWindowInsets()
         setupNavigation(savedInstanceState)
@@ -260,6 +266,7 @@ class MainActivity : AppCompatActivity(), AppHost {
         // Вернулись из фона: будим скрытый WebView (в фоне его таймеры замирают), а зависшее за это время обновление
         // закрываем сразу, не дожидаясь очередной проверки сторожа
         engine.onHostStart()
+        installer.onHostResumed() // вернулись из настроек с разрешением на установку: обновление продолжается само
 
         // Автообновление оценок при КАЖДОМ выходе на экран, не только при создании: приложение может днями
         // жить в списке недавних, и тогда оценки так и оставались бы вчерашними. Частоту ограничивает
@@ -471,17 +478,24 @@ class MainActivity : AppCompatActivity(), AppHost {
     }
 
     private fun performLogout() {
-        store.clear()                                       // логин и пароль
-        cache.clear()                                       // сохранённый список оценок
-        try { repo.clearAll() } catch (e: Exception) { Log.e(TAG, "Не удалось стереть историю: ${e.message}") }
-        GoalStore(this).clearAll()                          // цели по предметам
-        ThesisStore(this).clearAll()                        // введённые оценки за тезу
-        HomeworkDoneStore(this).clearAll()                  // отметки «Сделано» у домашних заданий
-        detailsStore.clear()                                // сохранённые «Detalii lecție»
-        GradeNotifier.cancelAll(this)                       // показанные уведомления об оценках
-        extrasStore.clear()                                 // уроки, ДЗ, учителя и пропуски
-        wipeAllChildProfiles()                              // то же самое у остальных детей аккаунта
-        engine.wipeSession()                                // сеанс портала, данные страниц и кэш WebView
+        BackgroundSync.cancel(this)                         // фоновая проверка оценок
+        HolidayNotifyScheduler.cancel(this)                 // напоминание о каникулах (настройка остаётся, после входа оно встанет снова)
+        HolidayNotifier.cancel(this)
+        store.clear()                                       // логин и пароль (после этого уже идущий фоновый запуск ничего не запишет)
+        BackgroundSyncStore(this).forgetAccount()           // отметки фоновой проверки, привязанные к этому входу
+        // Под замком записи: идущая фоновая проверка не должна дописать данные в уже стёртые файлы
+        SyncGate.exclusive {
+            cache.clear()                                       // сохранённый список оценок
+            try { repo.clearAll() } catch (e: Exception) { Log.e(TAG, "Не удалось стереть историю: ${e.message}") }
+            GoalStore(this).clearAll()                          // цели по предметам
+            ThesisStore(this).clearAll()                        // введённые оценки за тезу
+            HomeworkDoneStore(this).clearAll()                  // отметки «Сделано» у домашних заданий
+            detailsStore.clear()                                // сохранённые «Detalii lecție»
+            GradeNotifier.cancelAll(this)                       // показанные уведомления об оценках
+            extrasStore.clear()                                 // уроки, ДЗ, учителя и пропуски
+            wipeAllChildProfiles()                              // то же самое у остальных детей аккаунта
+        }
+        refresher.wipeSession()                             // сеанс портала (HTTP и WebView), данные страниц и кэш WebView
         startActivity(Intent(this, LoginActivity::class.java))
         finish()
     }
@@ -510,6 +524,7 @@ class MainActivity : AppCompatActivity(), AppHost {
         val info = updater.pendingUpdate()
         if (info == null) {
             banner.visibility = View.GONE
+            UpdateNotifier.cancel(this) // версию поставили (или отложили): уведомление «Доступна новая версия» устарело
             return
         }
         banner.visibility = View.VISIBLE
@@ -531,11 +546,13 @@ class MainActivity : AppCompatActivity(), AppHost {
         refreshSteps = RefreshHistory.stepsFor(
             extrasState.lessons, DiaryLogic.todayIso(), extrasStore.historyFullAt(), now, forceFull
         )
-        engine.start(refreshSteps)
+        // «Полное обновление» заодно снимает паузу HTTP (после сбоев или из-за таблицы): после фикса его можно проверить сразу
+        if (forceFull) HttpModeStore(this).resetPause("полное обновление")
+        refresher.start(refreshSteps)
     }
 
     /** То, что движку нужно от приложения (см. PortalEngineHost). */
-    private val engineHost = object : PortalEngineHost {
+    private val engineHost = object : PortalRefreshHost {
         override val accountType: AccountType get() = accountTypeValue
 
         override fun targetChildId(): String = childStore.targetId()
@@ -552,18 +569,24 @@ class MainActivity : AppCompatActivity(), AppHost {
         override fun onEngineFailed(message: String, retryNow: Boolean) {
             statusState = message
             if (retryNow) cache.lastAttemptAt = 0L
+            if (::refresher.isInitialized) refresher.onEngineFailed() // запоздавший ответ HTTP-попытки больше не нужен
             publishState()
         }
 
         override fun onMainPage(html: String) = handleMainPage(html)
 
-        override fun onMonthPage(html: String) = sync.processMonth(html)
+        override fun onHttpPage(html: String, lessons: List<Lesson>, historyFull: Boolean) = handleMainPage(html, lessons, historyFull)
+
+        override fun onMonthPage(html: String) = SyncGate.exclusive { sync.processMonth(html) }
     }
 
     /** Страница прочитана (поток моста): разбираем и пишем в фоне, итог показываем в главном потоке. */
-    private fun handleMainPage(html: String) {
+    private fun handleMainPage(html: String, calendarLessons: List<Lesson>? = null, historyFull: Boolean = false) {
         val result = try {
-            sync.processMain(html, refreshSteps) { stage -> runOnUiThread { engine.advance(stage) } }
+            // Под замком записи: фоновая проверка (BackgroundSyncWorker) пишет в те же файлы и базу
+            SyncGate.exclusive {
+                sync.processMain(html, refreshSteps, { stage -> runOnUiThread { engine.advance(stage) } }, calendarLessons, historyFull)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Страница портала не разобралась: ${e.message}")
             runOnUiThread { engine.fail("Не удалось разобрать страницу портала. Нажми «Обновить» ещё раз", retryNow = true) }
@@ -577,16 +600,18 @@ class MainActivity : AppCompatActivity(), AppHost {
         r.extras?.let { extrasState = it }
         when (r.kind) {
             SyncKind.OTHER_CHILD -> {
-                engine.finish(sessionOk = false)
+                refresher.finish(sessionOk = false)
                 statusState = "Портал открыл другого ребёнка. Нажми «Обновить» ещё раз"
             }
             SyncKind.NO_TABLE -> {
-                engine.finish(sessionOk = false)
+                refresher.onPageProcessed(r.tableFound)
+                refresher.finish(sessionOk = false)
                 statusState = "Оценки не найдены: ни в Reușită, ни в Agendă, ни в «Note recente»"
             }
             SyncKind.DONE -> {
                 gradesState = r.grades
-                engine.finish(sessionOk = true) // обновление закончено: панель и процент пропадают, остаётся итоговая строка
+                refresher.onPageProcessed(r.tableFound)
+                refresher.finish(sessionOk = true) // обновление закончено: панель и процент пропадают, остаётся итоговая строка
                 statusState = r.status
             }
         }

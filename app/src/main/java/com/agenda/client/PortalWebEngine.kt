@@ -109,20 +109,47 @@ class PortalWebEngine(private val webView: WebView, private val host: PortalEngi
      * Если прошлое чтение было недавно, сначала пробуем открыть ту же страницу сеанса: без выбора роли и входа.
      */
     fun start(steps: Int) {
+        beginTracking(steps)
+        loadPortal()
+    }
+
+    /**
+     * Начать отсчёт обновления, не открывая WebView: прогресс, строка статуса и сторож. Так работает быстрый HTTP-путь
+     * (PortalRefresher), пользуясь общей полоской. Закончить его надо через finishTracking() или fail().
+     */
+    fun beginTracking(steps: Int) {
         refreshSteps = steps
         sessionResets = 0
         progress = RefreshProgress.advance(null, RefreshStage.OPENING)
         host.onEngineStatus(RefreshStatusText.LOADING)
+        startWatchdog()
+    }
 
+    /** HTTP-путь не сработал: то же обновление продолжается через WebView, полоска не откатывается назад, сторож начинает отсчёт заново. */
+    fun startFallback(steps: Int) {
+        refreshSteps = steps
+        sessionResets = 0
+        if (progress == null) progress = RefreshProgress.advance(null, RefreshStage.OPENING)
+        host.onEngineStatus(RefreshStatusText.LOADING)
+        startWatchdog()
+        loadPortal()
+    }
+
+    /** Обновление закончено, WebView не участвовал: убрать процент и сторожа. */
+    fun finishTracking() {
+        handler.removeCallbacks(watchdogTick)
+        progress = null
+    }
+
+    private fun loadPortal() {
         // После сна или фона WebView мог оставить зависший запрос и замершие таймеры: сбрасываем и будим его
         webView.stopLoading()
         webView.onResume()
         webView.resumeTimers()
-        startWatchdog()
 
         val fastUrl = SessionFastPath.urlToTry(lastGoodUrl, lastGoodAt, SystemClock.elapsedRealtime())
         fastPathActive = fastUrl != null
-        Log.d(tag, "Переход на ${if (fastUrl != null) "страницу прошлого сеанса (быстрый путь)" else "стартовую страницу"}, прошлых месяцев листать: $steps")
+        Log.d(tag, "Переход на ${if (fastUrl != null) "страницу прошлого сеанса (быстрый путь)" else "стартовую страницу"}, прошлых месяцев листать: $refreshSteps")
         webView.loadUrl(fastUrl ?: PORTAL_ROOT)
     }
 

@@ -1,7 +1,12 @@
 package com.agenda.client
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -27,9 +32,17 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private var notifyListener: CompoundButton.OnCheckedChangeListener? = null
     private var gradeSwitch: SwitchCompat? = null
     private var gradeListener: CompoundButton.OnCheckedChangeListener? = null
+    private var holidaySwitch: SwitchCompat? = null
+    private var holidayListener: CompoundButton.OnCheckedChangeListener? = null
+    private var holidayDays: RadioGroup? = null
+
+    /** Радиокнопки «за сколько дней» по значению: 0 = в день начала каникул. */
+    private val holidayDayIds = linkedMapOf(
+        0 to R.id.rbHolidayDay0, 1 to R.id.rbHolidayDay1, 2 to R.id.rbHolidayDay2, 3 to R.id.rbHolidayDay3
+    )
 
     /** Какой из двух переключателей ждёт ответа на запрос разрешения (одно системное разрешение на оба). */
-    private enum class Pending { LESSON, GRADES }
+    private enum class Pending { LESSON, GRADES, HOLIDAYS }
     private var pending: Pending? = null
 
     /** Ответ на запрос разрешения показывать уведомления (Android 13+). */
@@ -41,12 +54,17 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             when (target) {
                 Pending.LESSON -> LessonNotifier.setEnabled(ctx, true)
                 Pending.GRADES -> GradeNotifier.setEnabled(ctx, true)
+                Pending.HOLIDAYS -> {
+                    HolidaySettings.setNotifyEnabled(ctx, true)
+                    holidayDays?.visibility = View.VISIBLE
+                }
                 null -> Unit
             }
         } else {
             when (target) {
                 Pending.LESSON -> setNotifySwitchSilently(false)
                 Pending.GRADES -> setGradeSwitchSilently(false)
+                Pending.HOLIDAYS -> setHolidaySwitchSilently(false)
                 null -> Unit
             }
             Toast.makeText(
@@ -115,20 +133,68 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
         gradeListener = gListener
         gradeNotify.setOnCheckedChangeListener(gListener)
+        view.findViewById<View>(R.id.tvBackgroundHelp).setOnClickListener { openBackgroundSettings(ctx) }
 
-        // Статистика: пока адрес сервера не задан, раздела нет, настраивать нечего
-        val statsSection = view.findViewById<View>(R.id.statsSection)
-        if (!StatsConfig.enabled) {
-            statsSection.visibility = View.GONE
-            return
+        // Каникулы: подсказка на «Главной» (включена по умолчанию) и уведомление (выключено по умолчанию, нужно разрешение на Android 13+)
+        val hint = view.findViewById<SwitchCompat>(R.id.swHolidayHint)
+        hint.isChecked = HolidaySettings.homeHintEnabled(ctx) // отметка до слушателя
+        hint.setOnCheckedChangeListener { _, on -> HolidaySettings.setHomeHintEnabled(ctx, on) }
+
+        val holiday = view.findViewById<SwitchCompat>(R.id.swHolidayNotify)
+        val days = view.findViewById<RadioGroup>(R.id.rgHolidayDays)
+        holidaySwitch = holiday
+        holidayDays = days
+        holiday.isChecked = HolidaySettings.notifyEnabled(ctx) && LessonNotifier.canPost(ctx) // отметка до слушателя
+        days.visibility = if (holiday.isChecked) View.VISIBLE else View.GONE
+        days.check(holidayDayIds.getValue(HolidaySettings.notifyDaysBefore(ctx)))
+        days.setOnCheckedChangeListener { _, checkedId ->
+            val chosen = holidayDayIds.entries.firstOrNull { it.value == checkedId }?.key ?: return@setOnCheckedChangeListener
+            HolidaySettings.setNotifyDaysBefore(ctx, chosen)
         }
-        val store = StatsStore(ctx)
-        val switch = view.findViewById<SwitchCompat>(R.id.swStats)
-        switch.isChecked = store.load().consent == StatsConsent.YES // отметка до слушателя, как и у темы
-        switch.setOnCheckedChangeListener { _, on ->
-            store.save(store.load().copy(consent = if (on) StatsConsent.YES else StatsConsent.NO))
-            if (on) StatsReporter.get(ctx).pingIfDue()
+        val hListener = CompoundButton.OnCheckedChangeListener { _, on ->
+            if (!on) {
+                HolidaySettings.setNotifyEnabled(ctx, false)
+                days.visibility = View.GONE
+            } else if (needsPermission(ctx)) {
+                pending = Pending.HOLIDAYS
+                notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) // включим, когда разрешат
+            } else {
+                HolidaySettings.setNotifyEnabled(ctx, true)
+                days.visibility = View.VISIBLE
+            }
         }
+        holidayListener = hListener
+        holiday.setOnCheckedChangeListener(hListener)
+    }
+
+    /**
+     * «Не приходят уведомления?»: открывает системные настройки приложения, где на Xiaomi, Samsung и других прошивках снимается
+     * ограничение фона (раздел «Батарея», пункт «Без ограничений»; на Xiaomi ещё «Автозапуск»). Самого разрешения на отключение
+     * оптимизации батареи приложение не просит (оно требует отдельного разрешения в манифесте), решение остаётся за человеком.
+     * Если экран приложения не открылся, пробуем общий список оптимизации батареи, потом просто настройки.
+     */
+    private fun openBackgroundSettings(ctx: Context) {
+        val attempts = listOf(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)),
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in attempts) {
+            try {
+                startActivity(intent)
+                Toast.makeText(
+                    ctx,
+                    "Открой «Батарея» (или «Энергосбережение») и выбери «Без ограничений». На Xiaomi включи ещё «Автозапуск».",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            } catch (e: ActivityNotFoundException) {
+                // этого экрана на прошивке нет: пробуем следующий
+            } catch (e: SecurityException) {
+                // тоже пробуем следующий
+            }
+        }
+        Toast.makeText(ctx, "Не удалось открыть настройки телефона. Найди приложение в системных настройках вручную.", Toast.LENGTH_LONG).show()
     }
 
     /** На Android 13+ перед первым уведомлением нужно разрешение; раньше хватает общего выключателя. */
@@ -144,6 +210,14 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         s.setOnCheckedChangeListener(notifyListener)
     }
 
+    private fun setHolidaySwitchSilently(checked: Boolean) {
+        val s = holidaySwitch ?: return
+        s.setOnCheckedChangeListener(null)
+        s.isChecked = checked
+        s.setOnCheckedChangeListener(holidayListener)
+        holidayDays?.visibility = if (checked) View.VISIBLE else View.GONE
+    }
+
     private fun setGradeSwitchSilently(checked: Boolean) {
         val s = gradeSwitch ?: return
         s.setOnCheckedChangeListener(null)
@@ -156,6 +230,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         notifyListener = null
         gradeSwitch = null
         gradeListener = null
+        holidaySwitch = null
+        holidayListener = null
+        holidayDays = null
         super.onDestroyView()
     }
 }

@@ -79,21 +79,6 @@
                 app:trackThickness="12dp" />
         </LinearLayout>
 
-        <!-- Напоминание о каникулах: только когда они идут или начнутся через 14 дней и меньше. Нажатие открывает «Каникулы» -->
-        <TextView
-            android:id="@+id/tvHomeHoliday"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_note"
-            android:paddingStart="14dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="10dp"
-            android:textColor="@color/wyg_accent_text"
-            android:textSize="14sp"
-            android:visibility="gone" />
-
         <!-- Что сейчас: урок или перемена. Нажатие открывает «Расписание» -->
         <androidx.cardview.widget.CardView
             android:id="@+id/cardHomeLive"
@@ -148,6 +133,58 @@
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
+        <androidx.cardview.widget.CardView
+            android:id="@+id/cardHomeHoliday"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/wyg_accent_bg"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="0dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="4dp">
+
+                <TextView
+                    android:id="@+id/tvHomeHolidayTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/wyg_accent_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvHomeHolidayDetail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="@color/wyg_accent_text"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/tvHomeHolidayHide"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:minHeight="40dp"
+                    android:text="Скрыть или отключить в настройках"
+                    android:textColor="@color/wyg_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
         <!-- Новые оценки -->
         <TextView
             android:layout_width="match_parent"
@@ -183,7 +220,7 @@
             android:text="Все новые оценки ›"
             android:textColor="@color/wyg_primary" />
 
-        <!-- Домашка на ближайшие дни -->
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -215,7 +252,7 @@
             style="?android:attr/borderlessButtonStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Вся домашка ›"
+            android:text="Всё дз ›"
             android:textColor="@color/wyg_primary" />
     </LinearLayout>
 </ScrollView>

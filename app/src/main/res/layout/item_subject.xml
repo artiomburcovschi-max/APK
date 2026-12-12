@@ -63,6 +63,16 @@
             android:orientation="vertical"
             android:visibility="gone" />
 
+        <!-- Теза (оценка за сессию): отдельный бейдж с рамкой, чтобы отличалась от обычных оценок -->
+        <TextView
+            android:id="@+id/tvThesis"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/tvDetails"
             android:layout_width="match_parent"

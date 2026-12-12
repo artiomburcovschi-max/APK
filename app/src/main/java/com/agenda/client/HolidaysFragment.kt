@@ -8,11 +8,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 
-/**
- * Раздел «Каникулы и учебный год»: где мы в году (семестр, дни до его конца) и список всех каникул со статусом
- * (прошли / идут сейчас / через N дней). Даты и счёт дней в SchoolYearLogic (чистый Kotlin под тестами), здесь только показ.
- * День смены считаем при открытии экрана и при возврате на него (onResume), чтобы после полуночи цифры не устаревали.
- */
+
 class HolidaysFragment : Fragment(R.layout.fragment_holidays) {
 
     private var tvYear: TextView? = null

@@ -20,20 +20,50 @@ class StatsPolicyTest {
         return c.timeInMillis
     }
 
-    private val consented = StatsState(consent = StatsConsent.YES)
+    /** Чистое состояние: ни согласия, ни отказа в нём больше нет. */
+    private val fresh = StatsState()
 
-    // ---------- согласие ----------
+    // ---------- статистика работает всегда ----------
 
     @Test
-    fun withoutConsentNothingIsEverSent() {
-        for (c in listOf(StatsConsent.UNSET, StatsConsent.NO)) {
-            assertNull(StatsPolicy.nextPing(StatsState(consent = c), "0.8.2", at(2026, 11, 19), zone))
-        }
+    fun theFirstPingIsDueWithoutAnyChoiceOrConsent() {
+        val ping = StatsPolicy.nextPing(fresh, "0.8.2", at(2026, 11, 19), zone)!!
+        assertTrue(ping.first)
+        assertTrue(ping.newWeek)
+        assertTrue(ping.newMonth)
     }
 
     @Test
-    fun theFirstPingAfterConsentCarriesAllThreeMarks() {
-        val p = StatsPolicy.nextPing(consented, "0.8.2", at(2026, 11, 19), zone)!!
+    fun theStateHasNoRoomForARefusal() {
+        // Старый отказ (consent = NO в SharedPreferences("stats")) в состояние не попадает: поля для него нет,
+        // StatsStore его не читает и стирает при сохранении. Что остаётся: только даты отправок
+        val fields = StatsState::class.java.declaredFields.map { it.name }.toSet()
+        assertFalse(fields.contains("consent"))
+        assertEquals(setOf("lastDay", "lastWeek", "lastMonth", "firstSent", "lastAttemptMs"), fields)
+    }
+
+    @Test
+    fun aStateFromAnOldInstallWithDatesButNoChoiceStillPingsNextDay() {
+        // после обновления со старой версии даты остаются, а согласие значения не имеет
+        val old = StatsState(lastDay = "2026-11-18", lastWeek = "2026-11-16", lastMonth = "2026-11", firstSent = true)
+        val ping = StatsPolicy.nextPing(old, "0.8.2", at(2026, 11, 19), zone)!!
+        assertFalse(ping.first)
+        assertFalse(ping.newWeek)
+        assertFalse(ping.newMonth)
+    }
+
+    @Test
+    fun theSwitchAndConsentApiIsGone() {
+        val methods = StatsPolicy::class.java.declaredMethods.map { it.name }.toSet()
+        assertFalse(methods.contains("isEnabled"))
+        assertFalse(methods.contains("withDefault"))
+        assertTrue(Class.forName("com.agenda.client.StatsPolicy").declaredMethods.any { it.name == "nextPing" })
+        assertTrue(runCatching { Class.forName("com.agenda.client.StatsConsent") }.isFailure)
+    }
+
+    @Test
+    fun theFirstPingCarriesAllThreeMarks() {
+        val p = StatsPolicy.nextPing(fresh, "0.8.2", at(2026, 11, 19), zone)!!
         assertEquals("0.8.2", p.version)
         assertTrue(p.newWeek)
         assertTrue(p.newMonth)
@@ -45,7 +75,7 @@ class StatsPolicyTest {
     @Test
     fun oncePerDayEvenIfTheAppIsOpenedManyTimes() {
         val now = at(2026, 11, 19, 8)
-        val sent = StatsPolicy.afterSuccess(consented, now, zone)
+        val sent = StatsPolicy.afterSuccess(fresh, now, zone)
 
         assertNull(StatsPolicy.nextPing(sent, "0.8.2", at(2026, 11, 19, 8, 5), zone))
         assertNull(StatsPolicy.nextPing(sent, "0.8.2", at(2026, 11, 19, 23, 59), zone))
@@ -54,7 +84,7 @@ class StatsPolicyTest {
 
     @Test
     fun theDayChangesAtLocalMidnightNotUtc() {
-        val sent = StatsPolicy.afterSuccess(consented, at(2026, 11, 19, 23, 30), zone)
+        val sent = StatsPolicy.afterSuccess(fresh, at(2026, 11, 19, 23, 30), zone)
         // 00:10 по Кишинёву уже следующий день, хотя по UTC ещё 22:10 того же дня
         assertNotNull(StatsPolicy.nextPing(sent, "v", at(2026, 11, 20, 0, 10), zone))
     }
@@ -63,7 +93,7 @@ class StatsPolicyTest {
 
     @Test
     fun theWeekMarkIsSetOnlyOnTheFirstPingOfTheWeek() {
-        val monday = StatsPolicy.afterSuccess(consented, at(2026, 11, 16), zone) // понедельник
+        val monday = StatsPolicy.afterSuccess(fresh, at(2026, 11, 16), zone) // понедельник
         val tuesday = StatsPolicy.nextPing(monday, "v", at(2026, 11, 17), zone)!!
         assertFalse(tuesday.newWeek)
         assertFalse(tuesday.first)
@@ -77,7 +107,7 @@ class StatsPolicyTest {
 
     @Test
     fun theMonthMarkIsSetOnlyOnTheFirstPingOfTheMonth() {
-        val nov = StatsPolicy.afterSuccess(consented, at(2026, 11, 3), zone)
+        val nov = StatsPolicy.afterSuccess(fresh, at(2026, 11, 3), zone)
         assertFalse(StatsPolicy.nextPing(nov, "v", at(2026, 11, 30), zone)!!.newMonth)
         assertTrue(StatsPolicy.nextPing(nov, "v", at(2026, 12, 1), zone)!!.newMonth)
     }
@@ -85,7 +115,7 @@ class StatsPolicyTest {
     @Test
     fun aWeekCrossingTheMonthBoundaryGivesOneWeekMarkButTwoMonthMarks() {
         // неделя 30.11.2026 (пн) - 06.12.2026 (вс)
-        val mon = StatsPolicy.afterSuccess(consented, at(2026, 11, 30), zone)
+        val mon = StatsPolicy.afterSuccess(fresh, at(2026, 11, 30), zone)
         val tue = StatsPolicy.nextPing(mon, "v", at(2026, 12, 1), zone)!!
         assertFalse(tue.newWeek)
         assertTrue(tue.newMonth)
@@ -105,7 +135,7 @@ class StatsPolicyTest {
     @Test
     fun aFailedAttemptIsNotRememberedAsASuccessButIsRateLimited() {
         val now = at(2026, 11, 19, 8)
-        val afterAttempt = consented.copy(lastAttemptMs = now) // отправили, ответа об успехе нет
+        val afterAttempt = fresh.copy(lastAttemptMs = now) // отправили, ответа об успехе нет
 
         assertNull(StatsPolicy.nextPing(afterAttempt, "v", now + 5 * 60_000L, zone))
         val retry = StatsPolicy.nextPing(afterAttempt, "v", now + StatsPolicy.RETRY_INTERVAL_MS, zone)
@@ -116,15 +146,13 @@ class StatsPolicyTest {
 
     @Test
     fun aClockSetBackDoesNotBlockSendingForever() {
-        val future = consented.copy(lastAttemptMs = at(2030, 1, 1))
+        val future = fresh.copy(lastAttemptMs = at(2030, 1, 1))
         assertNotNull(StatsPolicy.nextPing(future, "v", at(2026, 11, 19), zone))
     }
 
     @Test
-    fun firstIsSentOnlyOnceEvenAfterToggling() {
-        var s = StatsPolicy.afterSuccess(consented, at(2026, 11, 19), zone)
-        s = s.copy(consent = StatsConsent.NO)
-        s = s.copy(consent = StatsConsent.YES)
+    fun firstIsSentOnlyOnce() {
+        val s = StatsPolicy.afterSuccess(fresh, at(2026, 11, 19), zone)
         assertFalse(StatsPolicy.nextPing(s, "v", at(2026, 11, 24), zone)!!.first)
     }
 

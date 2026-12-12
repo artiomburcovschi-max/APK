@@ -11,20 +11,23 @@ enum class HolidayKind(val title: String) {
     SUMMER("Летние каникулы")
 }
 
-
+/** Каникулы: start и end включительно, «yyyy-MM-dd». */
 data class Holiday(val kind: HolidayKind, val start: String, val end: String)
 
 /** Семестр: start и end включительно. */
 data class Semester(val number: Int, val start: String, val end: String)
 
-
+/**
+ * Структура одного учебного года. Всё, что приложение знает о датах, лежит в SchoolYears ниже:
+ * на следующий год добавляется ещё один такой блок, а код и тесты логики не трогаются.
+ */
 data class SchoolYearPlan(
     val title: String,
     val semesters: List<Semester>,
     val holidays: List<Holiday>,
     val notes: List<String> = emptyList()
 ) {
-
+    /** Первый день плана (начало первого семестра) и последний (конец последних каникул). */
     val start: String get() = semesters.first().start
     val end: String get() = holidays.maxOf { it.end }
 }
@@ -46,27 +49,38 @@ object SchoolYears {
             Holiday(HolidayKind.SUMMER, "2027-06-01", "2027-08-31")
         ),
         notes = listOf(
-            "У 9-х и 12-х классов занятия заканчиваются 25 мая: дальше подготовка к экзаменам.",
+            "У 9-х и 12-х классов занятия заканчиваются 25 мая: дальше подготовка к национальным экзаменам."
         )
     )
 
-
+    /** Все известные годы по порядку. */
     val ALL: List<SchoolYearPlan> = listOf(Y2026_2027)
 }
 
 enum class HolidayStatus { PAST, ONGOING, UPCOMING }
 
-
+/**
+ * Одна строка списка каникул на сегодня.
+ * daysUntil: сколько дней до начала (у будущих >= 1, у идущих и прошедших <= 0).
+ * daysLeft: у идущих сколько дней осталось считая сегодняшний (в последний день 1), у остальных 0.
+ */
 data class HolidayRow(val holiday: Holiday, val status: HolidayStatus, val daysUntil: Int, val daysLeft: Int, val length: Int)
+
+/** Карточка про каникулы на «Главной»: заголовок (что и когда), строка с датами и длительностью, идут ли они сейчас. */
+data class HolidayCard(val title: String, val detail: String, val ongoing: Boolean)
 
 enum class Phase { BEFORE_YEAR, IN_SEMESTER, BETWEEN_SEMESTERS, AFTER_YEAR }
 
+/** Где мы в учебном году. semester: номер идущего (или ближайшего следующего) семестра. days и date: до чего считаем. */
 data class YearPhase(val phase: Phase, val semester: Int, val days: Int, val date: String)
 
+/** Чистая логика учебного года и каникул (без Android и без java.time: на Android 7 его нет без десугаринга). */
 object SchoolYearLogic {
 
+    /** Порог напоминания на «Главной»: каникулы начинаются через столько дней или меньше. */
     const val HINT_DAYS = 14
 
+    /** Номер дня от 1970-01-01 для «yyyy-MM-dd»; неразборчивая дата: null. Разность двух номеров = число дней между датами. */
     fun dayNumber(iso: String): Int? {
         val p = iso.split("-")
         if (p.size != 3 || p[0].length != 4 || p[1].length != 2 || p[2].length != 2) return null // строгий «yyyy-MM-dd»
@@ -89,11 +103,13 @@ object SchoolYearLogic {
         return b - a
     }
 
+    /** План, в который попадает сегодняшний день, либо null: года в приложении нет (тогда экран и подсказка молчат). */
     fun planFor(todayIso: String, plans: List<SchoolYearPlan> = SchoolYears.ALL): SchoolYearPlan? {
         val t = dayNumber(todayIso) ?: return null
         return plans.firstOrNull { (dayNumber(it.start) ?: Int.MAX_VALUE) <= t && t <= (dayNumber(it.end) ?: Int.MIN_VALUE) }
     }
 
+    /** Все каникулы года по порядку со статусом на сегодня. Неразборчивая сегодняшняя дата: пусто. */
     fun rows(plan: SchoolYearPlan, todayIso: String): List<HolidayRow> {
         val t = dayNumber(todayIso) ?: return emptyList()
         return plan.holidays.sortedBy { it.start }.mapNotNull { h ->
@@ -108,22 +124,31 @@ object SchoolYearLogic {
         }
     }
 
+    /** Ближайшие каникулы: идущие сейчас, а если таких нет, первые будущие. Всё позади: null. */
     fun nextRow(rows: List<HolidayRow>): HolidayRow? =
         rows.firstOrNull { it.status == HolidayStatus.ONGOING } ?: rows.firstOrNull { it.status == HolidayStatus.UPCOMING }
 
+    /** «24.10» из «2026-10-24»; неразборчивое возвращает как есть. */
     fun shortDate(iso: String): String =
         if (iso.length >= 10 && dayNumber(iso) != null) iso.substring(8, 10) + "." + iso.substring(5, 7) else iso
 
+    /** «24.10 – 01.11». */
     fun range(h: Holiday): String = shortDate(h.start) + " – " + shortDate(h.end)
 
-    private fun days(n: Int) = "$n " + RuWords.plural(n, "день", "дня", "дней")
+    /** «1 день», «3 дня», «14 дней». */
+    fun days(n: Int) = "$n " + RuWords.plural(n, "день", "дня", "дней")
 
+    /** Сколько дней длятся каникулы (оба края включительно); неразборчивые даты: null. */
+    fun lengthDays(h: Holiday): Int? = daysBetween(h.start, h.end)?.plus(1)
+
+    /** Статус для списка: «прошли», «идут сейчас», «завтра» или «через N дней». */
     fun statusText(row: HolidayRow): String = when (row.status) {
         HolidayStatus.PAST -> "прошли"
         HolidayStatus.ONGOING -> "идут сейчас"
         HolidayStatus.UPCOMING -> if (row.daysUntil == 1) "завтра" else "через " + days(row.daysUntil)
     }
 
+    /** Вторая строка карточки: сколько длятся, а у идущих ещё и сколько осталось. */
     fun detailText(row: HolidayRow): String {
         val base = range(row.holiday) + " · " + days(row.length)
         return if (row.status == HolidayStatus.ONGOING) {
@@ -133,7 +158,10 @@ object SchoolYearLogic {
         }
     }
 
-
+    /**
+     * Строка-напоминание для «Главной»: каникулы идут сейчас или начнутся через [thresholdDays] дней и меньше.
+     * Иначе (далеко, год не известен, всё позади) null и на «Главной» ничего не показывается.
+     */
     fun homeHint(plan: SchoolYearPlan?, todayIso: String, thresholdDays: Int = HINT_DAYS): String? {
         if (plan == null) return null
         val next = nextRow(rows(plan, todayIso)) ?: return null
@@ -151,6 +179,18 @@ object SchoolYearLogic {
         }
     }
 
+    /**
+     * Карточка для «Главной»: те же условия, что у строки homeHint (каникулы идут или начнутся через [thresholdDays] дней и меньше),
+     * плюс вторая строка «24.10 – 01.11 · 9 дней». Иначе null: карточки нет.
+     */
+    fun homeCard(plan: SchoolYearPlan?, todayIso: String, thresholdDays: Int = HINT_DAYS): HolidayCard? {
+        if (plan == null) return null
+        val title = homeHint(plan, todayIso, thresholdDays) ?: return null
+        val next = nextRow(rows(plan, todayIso)) ?: return null
+        return HolidayCard(title, range(next.holiday) + " · " + days(next.length), next.status == HolidayStatus.ONGOING)
+    }
+
+    /** Где мы в году: идёт семестр, между семестрами, до начала года или год закончился. */
     fun phase(plan: SchoolYearPlan, todayIso: String): YearPhase? {
         val t = dayNumber(todayIso) ?: return null
         val sems = plan.semesters.sortedBy { it.start }
@@ -170,6 +210,7 @@ object SchoolYearLogic {
         return YearPhase(Phase.AFTER_YEAR, sems.last().number, 0, sems.last().end)
     }
 
+    /** Строка о семестре для верхней карточки экрана. */
     fun phaseText(p: YearPhase): String = when (p.phase) {
         Phase.BEFORE_YEAR -> "Учебный год начнётся через " + days(p.days) + " (" + shortDate(p.date) + ")"
         Phase.IN_SEMESTER ->
@@ -181,6 +222,7 @@ object SchoolYearLogic {
         Phase.AFTER_YEAR -> "Учебный год закончился"
     }
 
+    /** Проверка данных плана при ежегодном обновлении: пустой список = всё в порядке (проверяется тестом на встроенных годах). */
     fun problems(plan: SchoolYearPlan): List<String> {
         val out = mutableListOf<String>()
         val sems = plan.semesters.sortedBy { it.start }
